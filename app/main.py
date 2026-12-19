@@ -23,7 +23,7 @@ from .i18n import t
 from .clients import Abs, ApiError, Nd, Tc, check_id
 from .fs import Fs
 from .tracks import Tracks, public
-from .worker import FINAL, MAX_FILES, MARKER, Queue, Reserved, clean_folder, id8, scan_paths, series_list, series_seq
+from .worker import FINAL, MAX_FILES, MARKER, Queue, Reserved, clean_folder, id8, join_rel, scan_paths, series_list, series_seq
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
 logging.getLogger("httpx").setLevel(logging.WARNING)  # loggt sonst volle URLs
@@ -651,7 +651,7 @@ def present():
             for d, n in scan_paths(TC, b):
                 m = MARKER.search(n)
                 if m:
-                    hits.setdefault(m.group(1), []).append((b != CFG.tc_base, int(m.group(2) or 0), f"{d}/{n}"))
+                    hits.setdefault(m.group(1), []).append((b != CFG.tc_base, int(m.group(2) or 0), join_rel(d, n)))
         tafs = {k: [p for *_, p in sorted(v)] for k, v in hits.items()}
         _present.update(t=time.time(), ids=sorted(tafs), tafs=tafs)
     return {"base": CFG.tc_base, "ids": _present["ids"], "tafs": _present["tafs"]}
@@ -873,7 +873,7 @@ def _check_path(path):
     if not path.lower().endswith(".taf") or any(p in ("", ".", "..") or p.startswith("_src_") for p in parts) \
             or CTRL_RE.search(path) or "\\" in path:
         raise AssignError(422, t("ungültiger TAF-Pfad"))
-    if not any(path.startswith(b + "/") for b in CFG.tc_scan_bases):
+    if not any(not b or path.startswith(b + "/") for b in CFG.tc_scan_bases):
         raise AssignError(422, t("nur TAFs aus dem eigenen Basisordner können zugewiesen werden"))
     new = "lib://" + path
     if len(new.encode()) > 255:  # TeddyCloud speichert höchstens 255 Bytes und kürzt sonst stillschweigend
@@ -898,7 +898,7 @@ def assign_tonie(ruid, path, expect):
     if READONLY:
         raise AssignError(403, t("Nur-Lese-Modus: Zuweisen ist deaktiviert"))
     new = _check_path(path)
-    parent, name = path.rsplit("/", 1)
+    parent, _, name = path.rpartition("/")  # parent "" = oberste Ebene (nur mit TC_BASE=/)
     if not any(f.get("name") == name and not f.get("isDirectory") for f in TC.list_dir(parent) or []):
         raise AssignError(404, t("TAF nicht gefunden: {path}", path=path))
     with _assign_lock:

@@ -508,7 +508,7 @@ async function selectSrc(src){
   renderMix();
   for(const o of $('#sort').options) if(o.hasAttribute('data-abs')) o.hidden=nd;
   if(nd&&$('#sort').selectedOptions[0]?.hidden) $('#sort').value='media.metadata.title:0';
-  st.autoText=`${st.base}/${T(AUTO[src])}`;
+  st.autoText=(st.base?st.base+'/':'')+T(AUTO[src]);
   $('#mode').options[0].textContent=T('Automatisch'); $('#autoHint').textContent=st.autoText;
   st.libs=[]; st.lib=null; st.items=[]; $('#grid').replaceChildren(); renderLibList(); libLabel();
   try{

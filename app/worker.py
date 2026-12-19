@@ -43,6 +43,11 @@ def clean_folder(path):
     return "/".join(clean_name(p, 80) for p in parts)
 
 
+def join_rel(*parts):
+    """Pfad relativ zur Bibliothek; leere Teile (Basis = oberste Ebene) entfallen, nie ein führendes „/“."""
+    return "/".join(p for p in parts if p)
+
+
 def id8(item_id, source="abs", kind="album", songs=None):
     """Kennzeichen im Dateinamen, immer 8 Zeichen. ABS: erste 8 Zeichen der (hexadezimalen) ID.
     Navidrome mit Präfix, das in Hex nie vorkommt: 'n' Album, 'p' Navidrome-Playlist (+ 7 Zeichen
@@ -64,7 +69,7 @@ def find_marker(tc, base, short, max_depth=6):
             n = f.get("name", "")
             if f.get("isDirectory"):
                 if depth < max_depth and not n.startswith("_src_"):
-                    todo.append((f"{rel}/{n}", depth + 1))
+                    todo.append((join_rel(rel, n), depth + 1))
             else:
                 m = MARKER.search(n)
                 if m and m.group(1) == short and not m.group(2):
@@ -103,7 +108,7 @@ def own_tafs(paths, short):
     for d, n in paths:
         m = MARKER.search(n)
         if m and m.group(1) == short:
-            hits.append((int(m.group(2) or 0), f"{d}/{n}"))
+            hits.append((int(m.group(2) or 0), join_rel(d, n)))
     return [p for _, p in sorted(hits)]
 
 
@@ -119,7 +124,7 @@ def scan_paths(tc, base, max_depth=6):
             n = f.get("name", "")
             if f.get("isDirectory"):
                 if depth < max_depth and not n.startswith("_src_"):
-                    todo.append((f"{rel}/{n}", depth + 1))
+                    todo.append((join_rel(rel, n), depth + 1))
             elif n.lower().endswith(".taf"):
                 names.append((rel, n))
     return names
@@ -442,7 +447,7 @@ class Queue:
                              id8(it["id"], it.get("source") or "abs", it.get("kind") or "album", it.get("songs"))),
                     "subfolder": sub, "split": bool(it.get("split")), "merge": bool(it.get("merge")),
                     "parts_min": int(it.get("parts_min") or 0), "chapter_min": int(chapter_min or 0),
-                    "folder": f"{self.cfg.tc_base}/{sub}" if sub else None,
+                    "folder": join_rel(self.cfg.tc_base, sub) if sub else None,
                     "state": "waiting", "n": 0, "m": 0, "part": 0, "parts": 0, "error": None,
                     "taf": None, "tafs": [], "tonie": dict(tonie) if tonie else None, "tonie_result": None, "tonie_ok": None, "check": None, "warning": None, "note": None,
                     "secs": None, "eta": None, "pct": None, "created": time.time(), "finished": None,
@@ -631,7 +636,7 @@ class Queue:
         else:
             title, parts, seq, files = self._prepare_bundle(job) if bundle else self._prepare(job)
         count = len(picked or files)
-        folder = f"{base}/{job['subfolder']}" if job["subfolder"] else "/".join([base] + parts)
+        folder = join_rel(base, job["subfolder"]) if job["subfolder"] else join_rel(base, *parts)
         self._set(jid, title=title, folder=folder)
 
         if not files:
