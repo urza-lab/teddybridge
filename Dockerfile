@@ -1,7 +1,7 @@
 # teddybridge – container image (companion container next to TeddyCloud)
 FROM python:3.13-slim
 LABEL org.opencontainers.image.title="teddybridge" \
-      org.opencontainers.image.description="Audiobookshelf, Navidrome and NAS to TeddyCloud (TAF)" \
+      org.opencontainers.image.description="Audiobookshelf, Navidrome, Plex and NAS to TeddyCloud (TAF)" \
       org.opencontainers.image.source="https://github.com/urza-lab/teddybridge" \
       org.opencontainers.image.licenses="AGPL-3.0-only" \
       org.opencontainers.image.version="1.7.0-dev"

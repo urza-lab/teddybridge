@@ -19,11 +19,12 @@ import httpx
 from . import config, fs, pwhash
 from .clients import Abs, ApiError, Nd, Tc
 from .i18n import t
+from .plex import Plex
 
 log = logging.getLogger("teddybridge")
 
-SECRET_KEYS = ("TC_AUTH", "ABS_TOKEN", "ND_PASS", "UI_PASS_HASH", "DISCORD_WEBHOOK")
-SHOWN_KEYS = ("TC_URL", "TC_BASE", "ABS_URL", "ND_URL", "ND_USER", "FS_ROOTS", "UI_USER", "UI_LANG",
+SECRET_KEYS = ("TC_AUTH", "ABS_TOKEN", "ND_PASS", "PLEX_TOKEN", "UI_PASS_HASH", "DISCORD_WEBHOOK")
+SHOWN_KEYS = ("TC_URL", "TC_BASE", "ABS_URL", "ND_URL", "ND_USER", "PLEX_URL", "FS_ROOTS", "UI_USER", "UI_LANG",
               "FRAME_ANCESTORS", "TRUSTED_PROXIES")
 _ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"  # ohne 0/O, 1/I: gut abzutippen; 12 Zeichen = 60 Bit
 
@@ -95,6 +96,11 @@ class Store:
             out["ND_PASS"] = _s(d.get("ND_PASS"), 500) or (cur("ND_PASS") if out["ND_USER"] == cur("ND_USER") else "")
         else:
             out["ND_URL"] = out["ND_USER"] = out["ND_PASS"] = ""
+        if d.get("usePlex"):
+            out["PLEX_URL"] = _url(d.get("PLEX_URL"))
+            out["PLEX_TOKEN"] = _s(d.get("PLEX_TOKEN"), 500) or cur("PLEX_TOKEN")
+        else:
+            out["PLEX_URL"] = out["PLEX_TOKEN"] = ""
         out["FS_ROOTS"] = _s(d.get("FS_ROOTS"), 4000) if d.get("useFs") else ""
         if d.get("noLogin"):
             out["UI_USER"] = out["UI_PASS_HASH"] = ""
@@ -130,7 +136,7 @@ class Store:
     def for_test(self, d, kind):
         data = dict(d or {})
         data.update(useAbs=kind == "abs" or data.get("useAbs"), useNd=kind == "nd" or data.get("useNd"),
-                    useFs=kind == "fs" or data.get("useFs"), noLogin=True)
+                    usePlex=kind == "plex" or data.get("usePlex"), useFs=kind == "fs" or data.get("useFs"), noLogin=True)
         v = self.resolve(data)
         for k in self.fixed:
             v[k] = os.environ.get(k, "").strip()
@@ -226,6 +232,20 @@ def test_nd(v):
     return t("Navidrome erreichbar: {n} Musikordner", n=len(folders))
 
 
+def test_plex(v):
+    if not (v.get("PLEX_URL") and v.get("PLEX_TOKEN")):
+        raise ValueError(t("Plex: Adresse und Token eintragen"))
+    p = Plex(types.SimpleNamespace(plex_url=v["PLEX_URL"], plex_token=v["PLEX_TOKEN"]))
+    p.c.timeout = httpx.Timeout(10.0)
+    try:
+        libs = p.libraries()
+    finally:
+        p.c.close()
+    if not libs:
+        return None, t("Plex erreichbar, aber keine Musikbibliothek gefunden")
+    return t("Plex erreichbar: {n} Musikbibliotheken ({names})", n=len(libs), names=", ".join(x["name"] for x in libs[:5]))
+
+
 def test_fs(v):
     roots = fs.parse_roots(v.get("FS_ROOTS", ""))
     if not roots:
@@ -236,7 +256,7 @@ def test_fs(v):
     return t("{n} Ordner lesbar", n=len(roots))
 
 
-TESTS = {"tc": test_tc, "abs": test_abs, "nd": test_nd, "fs": test_fs}
+TESTS = {"tc": test_tc, "abs": test_abs, "nd": test_nd, "plex": test_plex, "fs": test_fs}
 
 
 async def run_test(store, d):

@@ -25,6 +25,8 @@ class Config:
     ui_pass: str = ""
     ui_pass_hash: str = ""
     trusted_proxies: tuple = ()
+    plex_url: str = ""
+    plex_token: str = ""
     fs_roots: tuple = ()  # ((Name, Pfad), ...) – Dateiquelle, z. B. NAS per NFS/SMB
     tc_base_extra: tuple = ()  # weitere Ordner, die nur auf vorhandene TAFs durchsucht werden (nie beschrieben)
     ui_lang: str = ""  # "de"/"en" = fest; leer = Browser-Sprache, umschaltbar in der Oberfläche
@@ -47,9 +49,13 @@ class Config:
     def nd_enabled(self):
         return bool(self.nd_url and self.nd_user and self.nd_pass)
 
+    @property
+    def plex_enabled(self):
+        return bool(self.plex_url and self.plex_token)
+
     def secrets(self):
         """Alle Werte, die nie in Logs/Ausgaben auftauchen dürfen."""
-        s = [self.abs_token, self.discord_webhook, self.nd_pass, self.ui_pass, self.ui_pass_hash]
+        s = [self.abs_token, self.plex_token, self.discord_webhook, self.nd_pass, self.ui_pass, self.ui_pass_hash]
         if self.tc_auth:
             s += [self.tc_auth[1], f"{self.tc_auth[0]}:{self.tc_auth[1]}"]
         return [x for x in s if x and len(x) >= 4]
@@ -60,7 +66,7 @@ class MissingConfig(SystemExit):
 
 
 # Schlüssel, die die Einrichtung (Weboberfläche) in TB_CONFIG_FILE schreiben darf
-SETUP_KEYS = ("TC_URL", "TC_AUTH", "TC_BASE", "ABS_URL", "ABS_TOKEN", "ND_URL", "ND_USER", "ND_PASS", "FS_ROOTS",
+SETUP_KEYS = ("TC_URL", "TC_AUTH", "TC_BASE", "ABS_URL", "ABS_TOKEN", "ND_URL", "ND_USER", "ND_PASS", "PLEX_URL", "PLEX_TOKEN", "FS_ROOTS",
               "UI_USER", "UI_PASS_HASH", "UI_LANG", "FRAME_ANCESTORS", "DISCORD_WEBHOOK", "TRUSTED_PROXIES")
 
 
@@ -150,7 +156,8 @@ def load(env=None) -> Config:
     if not env.get("TC_URL", "").strip():
         raise MissingConfig("Fehlende Konfiguration: TC_URL")
     # Quellen: mindestens eine von ABS, Navidrome, Dateiquelle. Halb ausgefüllt = Tippfehler -> Startabbruch.
-    for name, keys in (("Audiobookshelf", ("ABS_URL", "ABS_TOKEN")), ("Navidrome", ("ND_URL", "ND_USER", "ND_PASS"))):
+    for name, keys in (("Audiobookshelf", ("ABS_URL", "ABS_TOKEN")), ("Navidrome", ("ND_URL", "ND_USER", "ND_PASS")),
+                       ("Plex", ("PLEX_URL", "PLEX_TOKEN"))):
         have = [k for k in keys if env.get(k, "").strip()]
         if have and len(have) < len(keys):
             raise SystemExit(f"{name}: {', '.join(k for k in keys if k not in have)} fehlt "
@@ -188,9 +195,9 @@ def load(env=None) -> Config:
         if any(p in ("", ".", "..") or p.startswith("_src_") or any(ord(ch) < 32 for ch in p) for p in parts):
             raise SystemExit("TC_BASE_EXTRA: relative Ordner der TeddyCloud-Bibliothek, mit Komma getrennt")
         extra.append(x)
-    if not (env.get("ABS_URL", "").strip() or env.get("ND_URL", "").strip() or fs_roots):
+    if not (env.get("ABS_URL", "").strip() or env.get("ND_URL", "").strip() or env.get("PLEX_URL", "").strip() or fs_roots):
         raise MissingConfig("Keine Quelle konfiguriert: mindestens eine von Audiobookshelf (ABS_URL+ABS_TOKEN), "
-                         "Navidrome (ND_URL+ND_USER+ND_PASS) oder Dateiquelle (FS_ROOTS) einrichten")
+                         "Navidrome (ND_URL+ND_USER+ND_PASS), Plex (PLEX_URL+PLEX_TOKEN) oder Dateiquelle (FS_ROOTS) einrichten")
     ui_lang = env.get("UI_LANG", "").strip().lower()
     if ui_lang == "auto":
         ui_lang = ""
@@ -227,6 +234,8 @@ def load(env=None) -> Config:
         nd_url=env.get("ND_URL", "").strip().rstrip("/"),
         nd_user=env.get("ND_USER", "").strip(),
         nd_pass=env.get("ND_PASS", "").strip(),
+        plex_url=env.get("PLEX_URL", "").strip().rstrip("/"),
+        plex_token=env.get("PLEX_TOKEN", "").strip(),
         ui_user=ui_user,
         ui_pass=ui_pass,
         ui_pass_hash=ui_hash,

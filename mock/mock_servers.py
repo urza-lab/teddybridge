@@ -14,6 +14,8 @@ Web-Auth:  POST /_mock/web-auth {"enabled": true|false, "reset": true, "cfw": tr
            Sitzungen ungültig (wie ein Neustart von TeddyCloud). Benutzer:Passwort = --tc-auth.
 ND-Mock:   Navidrome/Subsonic, Benutzer "nduser", Passwort "ndpassword55" (nur Token-Anmeldung t/s), nur GET.
            Ein Titel mit "DLFAIL" im Namen liefert beim Download einen Subsonic-Fehler (JSON, HTTP 200).
+Plex-Mock: Token "plextoken-Geheim42" nur als Kopfzeile X-Plex-Token (in der Adresse: Fehler), nur GET, JSON nur mit passendem
+           Accept, Listen seitenweise. Ein Titel mit "DLFAIL" im Namen liefert beim Download 404.
 Diagnose:  GET /_mock/log auf allen Ports liefert das Aufrufprotokoll als JSON, POST /_mock/reset leert es.
 """
 import argparse
@@ -660,6 +662,116 @@ class NdHandler(Base):
         return self._fail(0, f"unknown method {m}")
 
 
+# ---------------------------------------------------------------- Plex
+
+PLEX_TOKEN = "plextoken-Geheim42"
+PLEX_SECTIONS = [{"key": "1", "type": "movie", "title": "Filme"}, {"key": "2", "type": "artist", "title": "Kindermusik"},
+                 {"key": "5", "type": "artist", "title": "Hörbücher"}]
+PLEX_ARTISTS, PLEX_ALBUMS, PLEX_TRACKS = {}, {}, {}
+
+
+def _plex_album(rk, section, artist_rk, artist, title, songs, year, added):
+    """songs: [(ratingKey, Titel, CD, Nummer, Interpret|None)]"""
+    PLEX_ARTISTS.setdefault(artist_rk, {"ratingKey": artist_rk, "type": "artist", "title": artist, "_section": section,
+                                        "thumb": f"/library/metadata/{artist_rk}/thumb/1700000000"})
+    PLEX_ALBUMS[rk] = {"ratingKey": rk, "type": "album", "title": title, "parentTitle": artist, "parentRatingKey": artist_rk,
+                       "year": year, "addedAt": added, "leafCount": len(songs), "thumb": f"/library/metadata/{rk}/thumb/1700000001",
+                       "librarySectionID": int(section), "_section": section,
+                       "librarySectionTitle": next(x["title"] for x in PLEX_SECTIONS if x["key"] == section)}
+    for trk, name, disc, no, orig in songs:
+        data = f"{name}\n".encode() + b"p" * 300
+        t = {"ratingKey": trk, "type": "track", "title": name, "parentIndex": disc, "index": no, "duration": 61500,
+             "parentTitle": title, "parentRatingKey": rk, "grandparentTitle": artist, "grandparentRatingKey": artist_rk,
+             "parentThumb": f"/library/metadata/{rk}/thumb/1700000001", "_section": section, "_data": data,
+             "Media": [{"container": "mp3", "Part": [{"key": f"/library/parts/{trk}/1700/file.mp3", "size": len(data),
+                                                      "file": f"/musik/{artist}/{title}/{no:02d} {name}.mp3"}]}]}
+        if orig:
+            t["originalTitle"] = orig
+        PLEX_TRACKS[trk] = t
+
+
+# bewusst ungeordnet (CD 2 zuerst), Kennungen wie bei Plex: fortlaufende Zahlen
+_plex_album("301", "2", "201", "Rolf", "Lieblingslieder", [("403", "Drittes", 2, 1, None), ("402", "Zweites", 1, 2, "Gast"),
+                                                          ("401", "Erstes", 1, 1, None)], 1999, 30)
+_plex_album("302", "2", "201", "Rolf", "Altes Album", [("404", "Uralt", 1, 1, None), ("405", "DLFAIL", 1, 2, None)], 1980, 10)
+_plex_album("303", "2", "202", "Zirkusband", "Manege frei", [("406", "Tusch", 1, 1, None)], 2010, 20)
+for _n in range(60):
+    _plex_album(str(500 + _n), "2", "203", "Viele", f"Serie {_n:02d}", [(str(700 + _n), f"S{_n}", 1, 1, None)], 2011, 1)
+PLEX_PLAYLISTS = {"901": {"ratingKey": "901", "type": "playlist", "title": "Autofahrt", "playlistType": "audio", "smart": False,
+                          "composite": "/playlists/901/composite/1700000009", "_songs": ["406", "401", "404", "403"]},
+                  "902": {"ratingKey": "902", "type": "playlist", "title": "Filmabend", "playlistType": "video", "_songs": []}}
+
+
+class PlexHandler(Base):
+    log = []
+
+    def do_POST(self):
+        if self.diag():
+            return
+        self.send(405, "mock Plex: read only", extra={"write_attempt": True})
+
+    do_PUT = do_PATCH = do_DELETE = do_POST
+
+    def _list(self, items, total=None):
+        start, size = int(self.headers.get("X-Plex-Container-Start") or 0), int(self.headers.get("X-Plex-Container-Size") or 100000)
+        sel = [{k: v for k, v in i.items() if not k.startswith("_")} for i in items[start:start + size]]
+        return self.send(200, {"MediaContainer": {"size": len(sel), "totalSize": len(items), "offset": start, "Metadata": sel}})
+
+    def do_GET(self):
+        if self.diag():
+            return
+        u = urlparse(self.path)
+        q = {k: v[0] for k, v in parse_qs(u.query).items()}
+        if "X-Plex-Token" in q:
+            return self.send(400, "token in URL (mock)")
+        if self.headers.get("X-Plex-Token") != PLEX_TOKEN:
+            return self.send(401, "<html>Unauthorized</html>", ctype="text/html")
+        p = u.path.strip("/").split("/")
+        if p[:2] == ["library", "parts"]:
+            s = PLEX_TRACKS.get(p[2])
+            if not s or "DLFAIL" in s["title"]:
+                return self.send(404, "Not Found")
+            if s.get("_path"):
+                with open(s["_path"], "rb") as fh:
+                    return self.send(200, fh.read(), "audio/mp4")
+            return self.send(200, s["_data"], "audio/mpeg")
+        if u.path == "/photo/:/transcode" or "/thumb/" in u.path or "/composite/" in u.path:
+            return self.send(200, COVER_PNG, "image/png")
+        if "application/json" not in self.headers.get("Accept", ""):
+            return self.send(200, "<MediaContainer/>", "text/xml")
+        if p == ["library", "sections"]:
+            return self.send(200, {"MediaContainer": {"size": len(PLEX_SECTIONS), "Directory": PLEX_SECTIONS}})
+        if len(p) == 4 and p[:2] == ["library", "sections"] and p[3] == "all":
+            pool = {"8": PLEX_ARTISTS, "9": PLEX_ALBUMS, "10": PLEX_TRACKS}[q["type"]].values()
+            res = [x for x in pool if x["_section"] == p[2]]
+            if q.get("title"):
+                res = [x for x in res if q["title"].lower() in x["title"].lower()]
+            if q.get("artist.id"):
+                res = [x for x in res if x.get("parentRatingKey") == q["artist.id"]]
+            for f in reversed([f for f in q.get("sort", "").split(",") if f]):
+                name, _, way = f.partition(":")
+                field = {"titleSort": "title", "album.titleSort": "title", "artist.titleSort": "parentTitle"}.get(name, name)
+                res.sort(key=lambda x: x.get(field) or 0, reverse=way == "desc")
+            return self._list(res)
+        if p[:2] == ["library", "metadata"]:
+            if len(p) == 4 and p[3] == "children":
+                return self._list([s for s in PLEX_TRACKS.values() if s["parentRatingKey"] == p[2]])
+            x = PLEX_TRACKS.get(p[2]) or PLEX_ALBUMS.get(p[2])
+            if not x:
+                return self.send(404, "Not Found")
+            x = dict(x)
+            if x.get("_chapters") and q.get("includeChapters") == "1":
+                x["Chapter"] = x["_chapters"]
+            return self._list([x])
+        if p == ["playlists"]:
+            return self._list([{**x, "leafCount": len(x["_songs"]), "duration": 61500 * len(x["_songs"])} for x in PLEX_PLAYLISTS.values()
+                               if q.get("playlistType") in (None, x["playlistType"])])
+        if p[0] == "playlists" and p[1] in PLEX_PLAYLISTS:
+            x = PLEX_PLAYLISTS[p[1]]
+            return self._list([PLEX_TRACKS[k] for k in x["_songs"]] if p[2:] == ["items"] else [x])
+        return self.send(404, "Not Found")
+
+
 def serve(handler, port):
     srv = ThreadingHTTPServer(("127.0.0.1", port), handler)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
@@ -672,6 +784,7 @@ def main():
     ap.add_argument("--abs-port", type=int, default=13378)
     ap.add_argument("--tc-port", type=int, default=8088)
     ap.add_argument("--nd-port", type=int, default=4533)
+    ap.add_argument("--plex-port", type=int, default=0, help="0 = kein Plex-Mock")
     ap.add_argument("--encode-delay", type=float, default=0.5)
     ap.add_argument("--upload-delay", type=float, default=0.0)
     ap.add_argument("--tc-auth", default=None, help="user:pass für Basic Auth")
@@ -688,6 +801,13 @@ def main():
         af["metadata"].update(filename="kapitelbuch.m4b", ext=".m4b", size=os.path.getsize(a.abs_m4b))
         it["media"]["chapters"] = [{"id": i, "start": st, "end": en, "title": f"Kapitel {i + 1}"} for i, (st, en) in enumerate(chs)]
         ITEMS[M4B_ID] = it
+        _plex_album("304", "5", "204", "Testautor", "Kapitelbuch", [("407", "Kapitelbuch", 1, 1, None)], 2020, 40)
+        tr = PLEX_TRACKS["407"]
+        tr.update(_path=a.abs_m4b, duration=int(1000 * it["media"]["duration"]),
+                  _chapters=[{"index": i + 1, "startTimeOffset": int(1000 * st), "endTimeOffset": int(1000 * en), "tag": f"Kap {i + 1}"}
+                             for i, (st, en) in enumerate(chs)])
+        tr["Media"] = [{"container": "mp4", "Part": [{"key": "/library/parts/407/1700/file.m4b", "size": os.path.getsize(a.abs_m4b),
+                                                      "file": "/buecher/kapitelbuch.m4b"}]}]
     TcHandler.keep = a.keep
     root = os.path.realpath(a.data)
     if a.clean and os.path.isdir(root):
@@ -700,6 +820,8 @@ def main():
     serve(AbsHandler, a.abs_port)
     serve(TcHandler, a.tc_port)
     serve(NdHandler, a.nd_port)
+    if a.plex_port:
+        serve(PlexHandler, a.plex_port)
     print(f"ABS-Mock :{a.abs_port}  TC-Mock :{a.tc_port}  ND-Mock :{a.nd_port}  Bibliothek {root}", flush=True)
     try:
         threading.Event().wait()

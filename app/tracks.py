@@ -5,6 +5,7 @@ Verweis auf einen Titel: {source, lib, id, track}
   abs  id = Item-ID,       track = „f<ino>“ (Datei) bzw. „c<n>-<ino>“ (n-tes Kapitel der einzigen Datei)
   fs   id = Ordner-ID,     track = „f<hash>“ bzw. „c<n>-<hash>“ (hash über den Pfad in der Freigabe), lib = Freigabe
   nd   id = Titel-ID,      track leer (unabhängig davon, aus welchem Album oder welcher Playlist er kam)
+  plex id = ratingKey des Titels, track leer bzw. „c<n>“ (n-tes Kapitel einer einzelnen m4b)
 
 Jeder aufgelistete Titel bringt schon das Stück für den Worker mit ('piece'). Titel derselben Datei teilen sich
 dasselbe Datei-Objekt, damit sie nur einmal heruntergeladen wird.
@@ -17,6 +18,7 @@ from . import chapters
 from .clients import ApiError
 from .fs import shown
 from .i18n import t
+from .plex import part, track_artist, track_chapters
 
 
 def stem(name):
@@ -38,12 +40,12 @@ def public(tr):
 class Tracks:
     """Liest nur. abs/nd/fs: die vorhandenen Clients oder None."""
 
-    def __init__(self, abs_=None, nd=None, fs=None):
-        self.abs, self.nd, self.fs = abs_, nd, fs
+    def __init__(self, abs_=None, nd=None, fs=None, plex=None):
+        self.abs, self.nd, self.fs, self.plex = abs_, nd, fs, plex
 
     def listing(self, source, lib, item_id, kind="album"):
         """-> (Name, [Titel])"""
-        client = {"abs": self.abs, "nd": self.nd, "fs": self.fs}.get(source)
+        client = {"abs": self.abs, "nd": self.nd, "fs": self.fs, "plex": self.plex}.get(source)
         if not client:
             raise ApiError(t("Quelle ist nicht konfiguriert"))
         return getattr(self, "_" + source)(lib, item_id, kind)
@@ -68,6 +70,12 @@ class Tracks:
             if not self.nd:
                 raise ApiError(t("Navidrome ist nicht konfiguriert"))
             return {"": self._nd_track(self.nd.song(ref["id"]))}
+        if ref["source"] == "plex":
+            if not self.plex:
+                raise ApiError(t("Plex ist nicht konfiguriert"))
+            s = self.plex.meta(ref["id"])
+            f = self.plex_file(s)
+            return {x["track"]: x for x in [self._plex_track(s, f)] + (self._plex_chapters(s, f) or [])}
         return None
 
     # ---------- gemeinsam
@@ -129,6 +137,33 @@ class Tracks:
             return pl.get("name") or "", [self._nd_track(s) for s in pl.get("entry") or [] if not s.get("isDir")]
         al = self.nd.album(item_id)
         return al.get("name") or "", [self._nd_track(s) for s in nd_order(al)]
+
+    # ---------- Plex
+
+    def plex_file(self, s):
+        p = part(s)
+        return {"ext": (p or {}).get("ext") or "", "dur": (s.get("duration") or 0) / 1000, "size": (p or {}).get("size") or 0,
+                "name": s.get("title") or "", "fetch": lambda path: self.plex.download(p, path)}
+
+    def _plex_track(self, s, f):
+        return self._entry("plex", None, str(s["ratingKey"]), "", s.get("title") or "", track_artist(s), s.get("parentTitle") or "",
+                           f, dur=f["dur"])
+
+    def _plex_chapters(self, s, f):
+        return self._chapters(track_chapters(s), f, f["dur"], lambda n, title, a, e, d: self._entry(
+            "plex", None, str(s["ratingKey"]), f"c{n}", title, track_artist(s), s.get("parentTitle") or s.get("title") or "", f, a, e, d))
+
+    def _plex(self, lib, item_id, kind):
+        if kind == "playlist":
+            pl, songs = self.plex.playlist(item_id)
+            return pl.get("title") or "", [self._plex_track(s, self.plex_file(s)) for s in songs]
+        al, songs = self.plex.album(item_id)
+        if len(songs) == 1:  # ein m4b-Hörbuch: Kapitel stehen nur beim Titel selbst
+            s = self.plex.meta(songs[0]["ratingKey"])
+            cut = self._plex_chapters(s, self.plex_file(s))
+            if cut:
+                return al.get("title") or "", cut
+        return al.get("title") or "", [self._plex_track(s, self.plex_file(s)) for s in songs]
 
     # ---------- Dateiquelle
 
