@@ -14,7 +14,7 @@ class Config:
     abs_token: str
     tc_url: str
     tc_auth: tuple | None
-    tc_base: str
+    tc_base: str  # Basisordner; "" = oberste Ebene der Bibliothek (TC_BASE=/)
     discord_webhook: str
     host: str
     port: int
@@ -33,6 +33,8 @@ class Config:
     @property
     def tc_scan_bases(self):
         """Alle Ordner für die Duplikaterkennung: TC_BASE zuerst, dann TC_BASE_EXTRA."""
+        if not self.tc_base:  # oberste Ebene: enthält alle weiteren Ordner schon
+            return ("",)
         return (self.tc_base,) + tuple(b for b in self.tc_base_extra if b != self.tc_base)
 
     @property
@@ -211,6 +213,11 @@ def load(env=None) -> Config:
         except ValueError:
             raise SystemExit("FRAME_ANCESTORS: ungültiger Port") from None
         frames.append(f"{u.scheme}://{u.netloc.lower()}")
+    base = env.get("TC_BASE", "").strip()
+    if base and not base.strip("/"):  # nur ein ausdrückliches "/" meint die oberste Ebene, leer = Vorgabe
+        base = ""
+    else:
+        base = base.strip("/") or "teddybridge"
     auth = env.get("TC_AUTH", "").strip()
     tc_auth = tuple(auth.split(":", 1)) if ":" in auth else None
     listen = env.get("LISTEN", "0.0.0.0:8085")
@@ -220,7 +227,7 @@ def load(env=None) -> Config:
         abs_token=env.get("ABS_TOKEN", "").strip(),
         tc_url=env["TC_URL"].rstrip("/"),
         tc_auth=tc_auth,
-        tc_base=env.get("TC_BASE", "teddybridge").strip().strip("/") or "teddybridge",
+        tc_base=base,
         discord_webhook=env.get("DISCORD_WEBHOOK", "").strip(),
         host=host or "0.0.0.0",
         port=int(port or 8085),

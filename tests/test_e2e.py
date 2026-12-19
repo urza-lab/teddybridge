@@ -264,6 +264,9 @@ def main():
               "TC_BASE_EXTRA: kein '..', kein _src_")
         ok_cfg = cfg_err(TC_BASE_EXTRA=" alt/ , noch/einer ,")
         check(not isinstance(ok_cfg, str) and ok_cfg.tc_scan_bases == (BASE, "alt", "noch/einer"), "TC_BASE_EXTRA: Liste bereinigt")
+        check(all(cfg_err(TC_BASE=x).tc_base == "" and cfg_err(TC_BASE=x).tc_scan_bases == ("",) for x in ("/", " / ", "//")),
+              "TC_BASE=/: oberste Ebene der Bibliothek")
+        check(all(cfg_err(TC_BASE=x).tc_base == "teddybridge" for x in ("", "  ", "/teddybridge/")), "TC_BASE leer: Vorgabe teddybridge")
 
         print("Quellen: mindestens eine, ABS optional")
         nosrc = dict(ABS_URL="", ABS_TOKEN="", ND_URL="", ND_USER="", ND_PASS="", FS_ROOTS="")
@@ -1061,6 +1064,58 @@ print("RESULT", out)
         check(r.stdout.count("Anmeldung abgelehnt (TC_AUTH prüfen)") == 2 and l3 - l2 == 1,
               f"falsches TC_AUTH: klare Meldung, nur ein Anmeldeversuch (TeddyCloud sperrt nach 5) ({r.stdout[-160:]}{r.stderr[-200:]}, {l3 - l2})")
         check("falsch" not in r.stdout + r.stderr, "Passwort nicht in der Ausgabe")
+
+        print("Basis = oberste Ebene der Bibliothek (TC_BASE=/)")
+        probe = r'''
+import json, sys, time
+from fastapi.testclient import TestClient
+from app import main
+c = TestClient(main.app); c.auth = ("admin", main.CFG.ui_pass)
+known, song = sys.argv[1:]
+def run(body):
+    c.post("/api/jobs/clear")
+    r = c.post("/api/jobs", json=body); assert r.status_code < 300, r.text
+    for _ in range(150):
+        j = c.get("/api/jobs").json()
+        if j and all(x["state"] in ("done", "skipped", "error") for x in j):
+            return {k: j[0][k] for k in ("state", "error", "folder", "tafs")}
+        time.sleep(0.2)
+songs = lambda n: [{"id": "custom", "title": "Wurzel", "source": "nd", "kind": "songs", "songs": [song] * n}]
+out = {"base": c.get("/api/config").json()["tcBase"], "known": run({"items": [{"id": known, "title": "x"}]}),
+       "auto": run({"items": songs(3)}), "sub": run({"items": songs(4), "subfolder": "Meine/Ordnung"}),
+       "present": c.get("/api/present").json()["tafs"]}
+fig = next(t for t in c.get("/api/tonies").json()["tonies"])
+for k, path in (("assign", (out["sub"]["tafs"] or ["x.taf"])[0]), ("top", "Ganz oben.taf"), ("escape", "../x.taf")):
+    r = c.post("/api/tonies/assign", json={"ruid": fig["ruid"], "path": path, "expect": fig["source"]})
+    out[k] = r.status_code
+    if r.status_code == 200:
+        fig["source"] = "lib://" + path
+print("RESULT" + json.dumps(out))
+'''
+        old = os.path.join(lib, BASE, "Früher", f"Alt [{A[:8]}].taf")  # unter dem bisherigen Basisordner übertragen
+        os.makedirs(os.path.dirname(old), exist_ok=True)
+        with open(old, "w") as f:
+            f.write("FAKE-TAF\nx | y\nx | y\n")
+        with open(os.path.join(lib, "Ganz oben.taf"), "w") as f:
+            f.write("FAKE-TAF\nx | y\n")
+        penv = dict(env, TC_BASE="/", UI_PASS=UI_PW, UI_PASS_HASH="", LISTEN="127.0.0.1:1", DISCORD_WEBHOOK="")
+        r = subprocess.run([PY, "-c", probe, A, "s11"], cwd=ROOT, env=penv, capture_output=True, text=True, timeout=120)
+        line = next((x for x in r.stdout.splitlines() if x.startswith("RESULT")), None)
+        res = json.loads(line[6:]) if line else {}
+        check(bool(res) and res["base"] == "", f"startet mit leerem Basisordner ({r.stderr[-300:] if not res else ''})")
+        if res:
+            check(res["known"]["state"] == "skipped" and res["known"]["tafs"][0].startswith(BASE + "/"),
+                  f"früher nach teddybridge/ Übertragenes wird erkannt, nichts doppelt ({res['known']})")
+            for k, want in (("auto", "Playlists"), ("sub", "Meine/Ordnung")):
+                j = res[k]
+                check(j["state"] == "done" and j["folder"] == want and len(j["tafs"]) == 1 and j["tafs"][0].startswith(want + "/")
+                      and os.path.exists(os.path.join(lib, j["tafs"][0])), f"Ablage direkt unter {want}/ ({j})")
+            check(not any(n.startswith("_src_") for k in ("auto", "sub") for n in os.listdir(os.path.join(lib, res[k]["folder"]))),
+                  "Quellordner aufgeräumt")
+            ps = [p for v in res["present"].values() for p in v]
+            check(ps and not any(p.startswith("/") for p in ps) and len(ps) == len(set(ps)), "Pfade ohne führendes „/“, nichts doppelt")
+            check(res["assign"] == 200 and res["top"] == 200 and res["escape"] == 422,
+                  f"Zuweisen: Unterordner und oberste Ebene ja, '..' nein ({res['assign']}, {res['top']}, {res['escape']})")
 
         applog.flush(); applog.seek(0)
         text = applog.read()
