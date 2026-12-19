@@ -55,6 +55,38 @@ def probe(path):
     return chs, total
 
 
+_info = {}  # (Pfad, Grösse, Zeit) -> Ergebnis von info(); klein gehalten
+
+
+def info(path):
+    """Dauer, Titel, Interpret und Kapitel [(start, ende, name)] einer lokalen Datei (ffprobe, gecacht).
+    Nicht lesbar oder ohne ffprobe: leere Werte, nie ein Fehler."""
+    out = {"dur": 0.0, "title": "", "artist": "", "chapters": []}
+    try:
+        st = os.stat(path)
+        key = (path, st.st_size, st.st_mtime_ns)
+        if key in _info:
+            return _info[key]
+        if not available():
+            return out
+        d = json.loads(_run(["ffprobe", "-v", "error", "-show_chapters", "-show_entries",
+                             "format=duration:format_tags=title,artist:stream_tags=title,artist", "-select_streams", "a:0",
+                             "-of", "json", path], "Kapitel lesen", 60))
+        fmt = d.get("format") or {}
+        tags = {}
+        for src in [s.get("tags") or {} for s in d.get("streams") or []] + [fmt.get("tags") or {}]:
+            tags.update({k.lower(): str(v).strip() for k, v in src.items()})  # Ogg: Tags am Stream, sonst am Format
+        out = {"dur": float(fmt.get("duration") or 0), "title": tags.get("title", ""), "artist": tags.get("artist", ""),
+               "chapters": [(float(c["start_time"]), float(c["end_time"]), str((c.get("tags") or {}).get("title") or "").strip())
+                            for c in d.get("chapters") or []]}
+    except (OSError, ApiError, ValueError, KeyError, TypeError):
+        return out
+    if len(_info) > 5000:
+        _info.clear()
+    _info[key] = out
+    return out
+
+
 def silences(path, noise_db=-35, min_len=0.4, timeout=3600):
     """Pausen in einer Audiodatei finden (ffmpeg silencedetect, liest die ganze Datei). -> Mitten der Pausen in s."""
     cmd = ["ffmpeg", "-nostdin", "-hide_banner", "-v", "info", "-i", path, "-vn", "-sn", "-dn",

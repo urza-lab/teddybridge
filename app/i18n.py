@@ -221,4 +221,12 @@ EN = {
     "Kapitel lesen": "reading chapters",
     "Kapitel schneiden": "cutting chapters",
     "Zusammenfügen": "merging",
+    "Kapitel {n}": "Chapter {n}",
+    "Quelle ist nicht konfiguriert": "source is not configured",
+    "Titel „{title}“ nicht mehr gefunden – bitte aus der Zusammenstellung entfernen und neu hinzufügen":
+        "track “{title}” not found any more – please remove it from the compilation and add it again",
+    "Zusammenstellung: ungültige Angaben": "compilation: invalid data",
+    "Zusammenstellung: keine Titel ausgewählt": "compilation: no tracks selected",
+    "Zusammenstellung: Name fehlt": "compilation: name missing",
+    "Zusammenstellung: nicht zusätzlich als Sammel-TAF möglich": "compilation: cannot be combined with “as one TAF”",
 }

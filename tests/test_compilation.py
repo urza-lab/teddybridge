@@ -1,0 +1,154 @@
+#!/usr/bin/env python3
+"""Zusammenstellungen (Compilation Builder) gegen die Mock-Server. Start: venv/bin/python tests/test_compilation.py"""
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+
+import httpx
+
+import test_audio as ta
+import test_e2e as e2e
+from test_e2e import A, B, C, PY, ROOT, check, taf_lines, wait_http, wait_jobs
+
+ABS_P, TC_P, APP_P, ND_P = 23479, 28189, 28186, 24634
+M4B = "abba4b00-0000-4000-8000-00000000004b"
+CHS = [4.0, 6.0, 5.0]
+HOTZ = "N1hotzenplotzAAAAAAAAA"
+
+
+def main():
+    tmp = tempfile.mkdtemp(prefix="tb-comp-")
+    lib, keep = os.path.join(tmp, "tclib"), os.path.join(tmp, "keep")
+    nas = e2e.make_nas(tmp)
+    ff = bool(shutil.which("ffmpeg"))
+    extra = []
+    if ff:
+        os.makedirs(os.path.join(tmp, "gen"))
+        m4b = os.path.join(tmp, "buch.m4b")
+        ta.m4b(m4b, CHS, os.path.join(tmp, "gen"))
+        st = [sum(CHS[:i]) for i in range(len(CHS))]
+        extra = ["--abs-m4b", m4b, "--abs-m4b-chapters", json.dumps([[a, a + d] for a, d in zip(st, CHS)])]
+        os.makedirs(os.path.join(nas, "hsp", "Getaggt"))
+        subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "sine=frequency=440:duration=7", "-metadata",
+                        "title=Schöner Titel", "-metadata", "artist=Die Band", os.path.join(nas, "hsp", "Getaggt", "01.mp3")], check=True)
+        shutil.copy(m4b, os.path.join(nas, "hsp", "Getaggt", "02.m4b"))
+    env = dict(os.environ, ABS_URL=f"http://127.0.0.1:{ABS_P}", ABS_TOKEN="mocktoken", TC_URL=f"http://127.0.0.1:{TC_P}",
+               LISTEN=f"127.0.0.1:{APP_P}", ND_URL=f"http://127.0.0.1:{ND_P}", ND_USER="nduser", ND_PASS=e2e.ND_PW,
+               FS_ROOTS=f"Hörspiele={nas}/hsp", UI_LANG="de")
+    procs, log = [], open(os.path.join(tmp, "app.log"), "w+")
+    try:
+        procs.append(subprocess.Popen([PY, "mock/mock_servers.py", "--data", lib, "--clean", "--abs-port", str(ABS_P), "--tc-port",
+                                       str(TC_P), "--nd-port", str(ND_P), "--encode-delay", "0.05", "--keep", keep, *extra], cwd=ROOT))
+        procs.append(subprocess.Popen([PY, "-m", "app"], cwd=ROOT, env=env, stdout=log, stderr=subprocess.STDOUT))
+        wait_http(f"http://127.0.0.1:{TC_P}/_mock/log")
+        wait_http(f"http://127.0.0.1:{APP_P}/api/config")
+        c = httpx.Client(base_url=f"http://127.0.0.1:{APP_P}", timeout=30)
+
+        def tracks(source, iid, **kw):
+            r = c.get("/api/tracks", params={"source": source, "id": iid, **kw})
+            assert r.status_code == 200, r.text
+            return r.json()["tracks"]
+
+        def ref(x):
+            return {k: x[k] for k in ("source", "lib", "id", "track", "title")}
+
+        def send(title, trs, **kw):
+            item = {"id": "custom", "source": "mix", "kind": "tracks", "title": title, "tracks": [ref(x) for x in trs], **kw.pop("item", {})}
+            return c.post("/api/jobs", json={"items": [item], **kw})
+
+        def run(title, trs, **kw):
+            c.post("/api/jobs/clear")
+            r = send(title, trs, **kw)
+            assert r.status_code == 200, r.text
+            return wait_jobs(c, 1)[0]
+
+        def content(j):
+            return taf_lines(os.path.join(lib, j["tafs"][0]))
+
+        print("Titel auflisten")
+        a = tracks("abs", A)
+        check([x["title"] for x in a] == ["Track 01", "Track 02", "Track 03"] and all(x["duration"] == 60 for x in a), "ABS: Dateien mit Name und Dauer")
+        check(len(tracks("abs", B)) == 3, "ABS: ausgeschlossene Datei fehlt")
+        hotz = tracks("nd", HOTZ)
+        check([x["title"] for x in hotz] == ["Hotz CD1-1", "Hotz CD1-2", "Hotz CD2-1"] and hotz[0]["album"] == "Der Räuber Hotzenplotz",
+              "Navidrome: Album in Abspielreihenfolge, mit Album und Interpret")
+        pl = tracks("nd", "PLmixEEEEEEEEEEEEEEEEE", kind="playlist")
+        check([x["id"] for x in pl] == ["s903", "s11", "s31"], "Navidrome: Playlist in eigener Reihenfolge")
+        check(not any("piece" in x or "fetch" in x for x in a + hotz + pl), "keine internen Felder in der Antwort")
+        ents = c.get("/api/fs/libraries/0/browse").json()["entries"]
+        fsid = next(e["id"] for e in ents if e["files"])
+        f = tracks("fs", fsid, lib="0")
+        check(len(f) >= 1 and all(x["lib"] == "0" and x["title"] for x in f), f"Dateiquelle: {len(f)} Titel")
+        check(nas not in json.dumps(f), "Dateiquelle: keine Pfade in der Antwort")
+        check(c.get("/api/tracks", params={"source": "fs", "lib": "0", "id": "Li4vLi4"}).status_code == 502, "Dateiquelle: '../..' abgelehnt")
+        check(c.get("/api/tracks", params={"source": "abs", "id": "x" * 70}).status_code == 502, "ungültige ID abgelehnt")
+
+        print("Zusammenstellung übertragen")
+        mix = [hotz[2], a[1], f[0], a[0], pl[2]]  # quer durch alle Quellen, ABS-Titel verkehrt herum
+        j = run("Lieblinge", mix)
+        check(j["state"] == "done" and j["folder"] == "teddybridge/Sammlungen", f"fertig, Ablage Sammlungen ({j['state']} {j['error'] or ''})")
+        check("tracks" not in j, "Titelliste nicht bei jeder Statusabfrage mitgeschickt")
+        ls = content(j)
+        src = open(os.path.join(tmp, "app.log")).read()
+        check(len(ls) == 5 and ls[0].startswith("Hotz CD2-1") and f"{A} 2" in ls[1] and f"{A} 1" in ls[3] and ls[4].startswith("Lied"),
+              f"5 Kapitel genau in der gewählten Reihenfolge ({ls})")
+        check(j["mark"].startswith("t") and len(j["mark"]) == 8 and j["mark"] in j["tafs"][0], "eigenes Kennzeichen t…")
+        check(run("Anderer Name", mix)["state"] == "skipped", "gleiche Titel, gleiche Reihenfolge: übersprungen")
+        j2 = run("Lieblinge", mix[::-1])
+        check(j2["state"] == "done" and content(j2) == ls[::-1], "andere Reihenfolge: eigene TAF, umgekehrt")
+        check(run("Via Playlist", [pl[1], a[0]])["mark"] == run("Via Album", [hotz[0], a[0]])["mark"],
+              "derselbe Navidrome-Titel aus Playlist und Album ist gleich")
+        j = run("Im Ordner", [hotz[0]], subfolder="Kinder/Musik")
+        check(j["state"] == "done" and j["folder"].endswith("/Kinder/Musik"), "eigener Unterordner, einzelner Titel")
+        check(not any(d.startswith("_src_") for _, ds, _ in os.walk(lib) for d in ds), "keine _src_-Reste")
+
+        print("Mehr als 99 Titel")
+        big = tracks("abs", C)
+        check(len(big) == 100, "100 Titel gelistet")
+        j = run("Gross", big)
+        check(j["state"] == "error" and "100" in j["error"], "ohne Wahl: verständlicher Fehler")
+        j = run("Gross", big, item={"split": True})
+        check(j["state"] == "done" and len(j["tafs"]) == 2, "Aufteilen: 2 Teile")
+
+        print("Ungültige Anfragen")
+        for label, body in (("leer", send("x", [])), ("ohne Name", send(" ", mix)), ("Sammel-TAF dazu", send("x", mix, bundle="y")),
+                            ("Pfad nach aussen", send("x", [{**f[0], "id": "Li4vLi4"}])),
+                            ("fremde ID", send("x", [{**a[0], "id": "x" * 70}])),
+                            ("tracks ohne mix", c.post("/api/jobs", json={"items": [{"id": A, "kind": "tracks", "title": "x", "tracks": [ref(a[0])]}]})),
+                            ("mix ohne tracks", c.post("/api/jobs", json={"items": [{"id": "custom", "source": "mix", "title": "x"}]}))):
+            check(body.status_code in (422, 502), f"{label}: abgelehnt ({body.status_code})")
+        j = run("Weg", [{**a[0], "track": "fgibtsnicht"}])
+        check(j["state"] == "error" and "nicht mehr gefunden" in j["error"], "verschwundener Titel: klare Meldung")
+
+        if ff:
+            print("Kapitel und Tags (ffmpeg)")
+            ch = tracks("abs", M4B)
+            check([x["title"] for x in ch] == ["Kapitel 1", "Kapitel 2", "Kapitel 3"] and [round(x["duration"]) for x in ch] == [4, 6, 5],
+                  "m4b: Kapitel als einzelne Titel")
+            httpx.post(f"http://127.0.0.1:{ABS_P}/_mock/reset")
+            tag = next(e["id"] for e in c.get("/api/fs/libraries/0/browse").json()["entries"] if e["title"] == "Getaggt")
+            ft = tracks("fs", tag, lib="0")
+            check(ft[0]["title"] == "Schöner Titel" and ft[0]["artist"] == "Die Band" and abs(ft[0]["duration"] - 7) < 0.2, f"Dateiquelle: Tags und Dauer ({ft[0]})")
+            j = run("Kapitelmix", [ch[2], ft[0], ch[0]])
+            t = j["tafs"][0] if j["tafs"] else ""
+            kd = os.path.join(keep, t.replace("/", "_"))
+            secs = [ta.decoded_seconds(os.path.join(kd, n))[0] for n in sorted(os.listdir(kd))] if os.path.isdir(kd) else []
+            check(j["state"] == "done" and len(secs) == 3 and all(abs(x - y) < 0.3 for x, y in zip(secs, [5, 7, 4])),
+                  f"Kapitel 3, MP3, Kapitel 1: richtig geschnitten und geordnet ({secs} {j['error'] or ''})")
+            dl = [x for x in httpx.get(f"http://127.0.0.1:{ABS_P}/_mock/log").json() if x["path"].endswith("/download")]
+            check(len(dl) == 1, f"m4b nur einmal heruntergeladen ({len(dl)})")
+        log.flush()
+        check("Traceback" not in open(os.path.join(tmp, "app.log")).read() and src is not None, "keine unerwarteten Ausnahmen")
+    finally:
+        for p in procs:
+            p.terminate()
+        shutil.rmtree(tmp, ignore_errors=True)
+    print("\nALLE TESTS OK" if not e2e.fails else f"\n{len(e2e.fails)} FEHLGESCHLAGEN: {e2e.fails}")
+    sys.exit(1 if e2e.fails else 0)
+
+
+if __name__ == "__main__":
+    main()
