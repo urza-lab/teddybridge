@@ -4,8 +4,8 @@ import itertools
 import logging
 import math
 import os
-import queue
 import re
+import sqlite3
 import tempfile
 import threading
 import time
@@ -17,16 +17,16 @@ from .clients import ApiError
 from .fs import shown
 from . import i18n
 from .i18n import t
+from .library import MARKER, Library, item_key, join_rel
 from .plex import track_chapters
-from .tracks import Tracks, nd_order as nd_tracks
+from .tracks import Tracks, nd_order as nd_tracks, nd_ref, plex_ref
 
 log = logging.getLogger("teddybridge")
 
 MAX_FILES = 99
 BAD_CHARS = re.compile(r'[\\/:*?"<>|]')
 CTRL = re.compile(r"[\x00-\x1f\x7f]")
-MARKER = re.compile(r"\[([^\[\]/]{8})(?:-(\d{1,2}))?\]\.taf$", re.IGNORECASE)
-FINAL = ("done", "skipped", "error")
+FINAL = ("done", "skipped", "error", "cancelled")
 
 
 def clean_name(s, maxlen=120):
@@ -44,11 +44,6 @@ def clean_folder(path):
     return "/".join(clean_name(p, 80) for p in parts)
 
 
-def join_rel(*parts):
-    """Pfad relativ zur Bibliothek; leere Teile (Basis = oberste Ebene) entfallen, nie ein führendes „/“."""
-    return "/".join(p for p in parts if p)
-
-
 def id8(item_id, source="abs", kind="album", songs=None):
     """Kennzeichen im Dateinamen, immer 8 Zeichen. ABS: erste 8 Zeichen der (hexadezimalen) ID.
     Navidrome mit Präfix, das in Hex nie vorkommt: 'n' Album, 'p' Navidrome-Playlist (+ 7 Zeichen
@@ -63,23 +58,6 @@ def id8(item_id, source="abs", kind="album", songs=None):
     return ("p" if kind == "playlist" else "n") + item_id[:7]
 
 
-def find_marker(tc, base, short, max_depth=6):
-    """Wo liegt die TAF mit diesem Kennzeichen? -> [(ordner, name)] (für die Prüfung auf halbe TAFs)."""
-    out, todo = [], [(base, 0)]
-    while todo:
-        rel, depth = todo.pop()
-        for f in tc.list_dir(rel) or []:
-            n = f.get("name", "")
-            if f.get("isDirectory"):
-                if depth < max_depth and not n.startswith("_src_"):
-                    todo.append((join_rel(rel, n), depth + 1))
-            else:
-                m = MARKER.search(n)
-                if m and m.group(1) == short and not m.group(2):
-                    out.append((rel, n))
-    return out
-
-
 def tracks_mark(tracks):
     """Kennzeichen einer Zusammenstellung: 't' (kommt in Hex nie vor) + Hash über die Titelfolge."""
     key = ";".join(f"{x['source']}:{x.get('lib') or ''}:{x['id']}:{x.get('track') or ''}" for x in tracks)
@@ -88,49 +66,6 @@ def tracks_mark(tracks):
 
 class Reserved(Exception):
     """Die Figur ist schon bei einem anderen offenen Auftrag vorgemerkt (Text = dessen Titel)."""
-
-
-def markers(names):
-    """Kennzeichen aus TAF-Namen: 'abcd1234' (ganzes Hörspiel) bzw. 'abcd1234-2' (Teil 2)."""
-    out = set()
-    for n in names:
-        m = MARKER.search(n)
-        if m:
-            out.add(m.group(1) + (f"-{int(m.group(2))}" if m.group(2) else ""))
-    return out
-
-
-def scan_tree(tc, base, max_depth=6):
-    """Alle TAF-Dateinamen unterhalb von base (ohne _src_-Ordner)."""
-    return [n for _, n in scan_paths(tc, base, max_depth)]
-
-
-def own_tafs(paths, short):
-    """Pfade („ordner/name.taf“) der TAFs mit diesem Kennzeichen, ganze zuerst, Teile nach Nummer."""
-    hits = []
-    for d, n in paths:
-        m = MARKER.search(n)
-        if m and m.group(1) == short:
-            hits.append((int(m.group(2) or 0), join_rel(d, n)))
-    return [p for _, p in sorted(hits)]
-
-
-def scan_paths(tc, base, max_depth=6):
-    """Alle TAFs unterhalb von base (ohne _src_-Ordner) als [(ordner, name)]."""
-    names, todo = [], [(base, 0)]
-    while todo:
-        rel, depth = todo.pop()
-        entries = tc.list_dir(rel)
-        if entries is None:
-            continue
-        for f in entries:
-            n = f.get("name", "")
-            if f.get("isDirectory"):
-                if depth < max_depth and not n.startswith("_src_"):
-                    todo.append((join_rel(rel, n), depth + 1))
-            elif n.lower().endswith(".taf"):
-                names.append((rel, n))
-    return names
 
 
 def series_list(md):
@@ -391,22 +326,26 @@ def split_by_time(pieces, target):
 
 
 def part_name(clean, k, n, short):
-    """Name einer Teil-TAF; Teilnummer mit führender Null (ab 10 Teilen), damit TeddyCloud richtig sortiert."""
-    return t("{clean} - Teil {k} von {n} [{mark}].taf", clean=clean, k=str(k).zfill(len(str(n))), n=n, mark=f"{short}-{k}")
-
-
-PARTS_OF = re.compile(r" (?:von|of) (\d{1,2}) \[[^\[\]/]{8}-\d{1,2}\]\.taf$", re.IGNORECASE)
+    """Name einer Teil-TAF; Teilnummer mit führender Null (ab 10 Teilen), damit TeddyCloud richtig sortiert.
+    short = None: ohne Kennzeichen."""
+    k0 = str(k).zfill(len(str(n)))
+    if not short:
+        return t("{clean} - Teil {k} von {n}.taf", clean=clean, k=k0, n=n)
+    return t("{clean} - Teil {k} von {n} [{mark}].taf", clean=clean, k=k0, n=n, mark=f"{short}-{k}")
 
 
 class Queue:
-    def __init__(self, cfg, abs_, tc, lib_name, nd=None, nd_folder_name=None, fs=None, plex=None):
+    def __init__(self, cfg, abs_, tc, lib_name, nd=None, nd_folder_name=None, fs=None, plex=None, library=None):
         self.cfg, self.abs, self.tc, self.lib_name = cfg, abs_, tc, lib_name
         self.nd, self.nd_folder_name, self.fs, self.plex = nd, nd_folder_name, fs, plex
         self.tracks = Tracks(abs_, nd, fs, plex)
-        self.q = queue.Queue()
+        self.library = library or Library()
+        self.waiting = []  # wartende Aufträge in der Reihenfolge der Abarbeitung
         self.jobs = {}
         self.batches = {}
         self.lock = threading.Lock()
+        self.wake = threading.Condition(self.lock)
+        self.seq = itertools.count(1)
         self.ids = itertools.count(1)
         self.changed = time.time()  # für den Status-Cache
         self.on_final = None  # main setzt das: vorgemerkten Tonie zuweisen (jid, job)
@@ -453,19 +392,43 @@ class Queue:
                     "folder": join_rel(self.cfg.tc_base, sub) if sub else None,
                     "state": "waiting", "n": 0, "m": 0, "part": 0, "parts": 0, "error": None,
                     "taf": None, "tafs": [], "tonie": dict(tonie) if tonie else None, "tonie_result": None, "tonie_ok": None, "check": None, "warning": None, "note": None,
-                    "secs": None, "eta": None, "pct": None, "created": time.time(), "finished": None,
+                    "seq": 0, "secs": None, "eta": None, "pct": None, "created": time.time(), "finished": None,
                     "lang": i18n.get(),  # Sprache der Meldungen/Ordnernamen: die der Anfrage beim Einreihen
                 }
                 jids.append(jid)
             self.batches[bid] = {"jobs": jids, "results": {}, "notified": False}
-        for jid in jids:
-            self.q.put(jid)
+            self.waiting += jids
+            self.wake.notify()
         log.info("Stapel %s: %d Aufträge (%s)", bid, len(jids), "Ordner " + sub if sub else "automatische Ablage")
         return bid
 
     def snapshot(self):
         with self.lock:
-            return [{k: v for k, v in j.items() if k != "tracks"} for j in sorted(self.jobs.values(), key=lambda j: j["id"])]
+            pos = {jid: k for k, jid in enumerate(self.waiting)}
+            js = sorted(self.jobs.values(), key=lambda j: (1, pos[j["id"]]) if j["id"] in pos else (0, j["seq"]))
+            return [{k: v for k, v in j.items() if k not in ("tracks", "seq")} for j in js]
+
+    def cancel(self, jid):
+        """Einen wartenden Auftrag abbrechen. -> None, sonst Grund: 'missing' oder 'started'"""
+        with self.lock:
+            job = self.jobs.get(jid)
+            if not job:
+                return "missing"
+            if jid not in self.waiting:
+                return "started"
+            self.waiting.remove(jid)
+            job["seq"] = next(self.seq)
+            bid = job["batch"]
+        self._set(jid, state="cancelled", finished=time.time())
+        log.info("Auftrag %s abgebrochen (wartete noch)", jid)
+        self._check_batch(bid)
+        return None
+
+    def reorder(self, ids):
+        """Wartende Aufträge in diese Reihenfolge bringen; nicht genannte (inzwischen dazugekommene) folgen danach."""
+        with self.lock:
+            first = [i for i in dict.fromkeys(ids) if i in self.waiting]
+            self.waiting = first + [i for i in self.waiting if i not in first]
 
     def set_tonie(self, jid, tonie):
         """Tonie für einen noch laufenden/wartenden Auftrag vormerken (None = Vormerkung entfernen).
@@ -505,8 +468,11 @@ class Queue:
 
     def _run(self):
         while True:
-            jid = self.q.get()
             with self.lock:
+                while not self.waiting:
+                    self.wake.wait()
+                jid = self.waiting.pop(0)
+                self.jobs[jid].update(state="starting", seq=next(self.seq))
                 job = dict(self.jobs[jid])
             lang = i18n.set(job.get("lang"))
             try:
@@ -585,7 +551,7 @@ class Queue:
             parts = [clean_name(lib or "Navidrome", 80), clean_name(group or "Sonstige", 80)]
             songs = nd_tracks(album)
         out = [{"ext": s.get("suffix") or "", "dur": s.get("duration") or 0, "size": s.get("size") or 0,
-                "name": s.get("title") or "",
+                "name": s.get("title") or "", "ref": nd_ref(s),
                 "fetch": (lambda path, sid=s["id"], size=s.get("size"): self.nd.download(sid, path, size))}
                for s in songs]
         return title, parts, None, out
@@ -600,7 +566,7 @@ class Queue:
             al, songs = self.plex.album(job["item_id"])
             title = al.get("title") or job["title"]
             parts = [clean_name(al.get("librarySectionTitle") or "Plex", 80), clean_name(al.get("parentTitle") or t("Sonstige"), 80)]
-        out = [self.tracks.plex_file(s) for s in songs]
+        out = [{**self.tracks.plex_file(s), "ref": plex_ref(s)} for s in songs]
         if len(out) == 1:  # ein m4b-Hörbuch: Kapitelmarken aus Plex
             chs = sorted(c[:2] for c in track_chapters(self.plex.meta(songs[0]["ratingKey"])))
             out[0]["chapters"] = [c for c in chs if c[1] - c[0] >= chapters.MIN_CHAPTER]
@@ -640,9 +606,24 @@ class Queue:
     def _prepare_tracks(self, job):
         """Zusammenstellung: einzelne Titel aus beliebigen Quellen, genau in dieser Reihenfolge.
         -> wie _prepare, dazu die fertigen Stücke (ein Titel = ein Stück)."""
-        pieces = [dict(tr["piece"]) for tr in self.tracks.resolve(job["tracks"])]
+        found = self.tracks.resolve(job["tracks"])
+        job["content"] = {tr["ref"]: tr.get("total") for tr in found}
+        pieces = [dict(tr["piece"]) for tr in found]
         files = list({id(p["f"]): p["f"] for p in pieces}.values())
         return job["title"], [t("Sammlungen")], None, files, pieces
+
+    def _content(self, job, files):
+        """Was steckt in der TAF? {(Album-Schlüssel, Titel oder „*“ = alles): Anzahl Titel des Albums oder None}"""
+        if job.get("content"):
+            return job["content"]
+        out = {f["ref"]: None for f in files if f.get("ref")}
+        own = [{"source": job["source"], "lib": job["lib"], "id": job["item_id"], "kind": job["kind"]}]
+        for it in job["items"] if job["kind"] == "bundle" else own:
+            src, kind = it.get("source") or "abs", it.get("kind") or "album"
+            if kind in ("album", "playlist"):
+                mark = self.fs.mark(it.get("lib"), it["id"]) if src == "fs" else None
+                out[(item_key(src, it.get("lib"), it["id"], kind, mark), "*")] = None
+        return out
 
     def _process(self, jid, job):
         short = job["mark"]
@@ -667,18 +648,18 @@ class Queue:
 
         # Duplikatprüfung im ganzen Basisordner (auch wenn sich Serie/Ordner seither geändert hat)
         # auch in TC_BASE_EXTRA (z. B. alter Basisordner): dort nur suchen, nie schreiben
+        # ein Durchlauf reicht für alle wartenden Aufträge, solange seit dem Einreihen nichts dazukam
         bases = getattr(self.cfg, "tc_scan_bases", None) or (base,)
-        paths = [x for b in bases for x in scan_paths(self.tc, b)]
-        names = [n for _, n in paths]
-        have = markers(names)
-        if short in have:
-            for d, n in [hit for b in bases for hit in find_marker(self.tc, b, short)]:
-                h = self.tc.taf_header(d, n)
+        idx = self.library.scan(self.tc, bases, since=job["created"])
+        if idx.whole(short):
+            for x in idx.whole(short):
+                h = self.tc.taf_header(x.folder, x.name)
                 if h is not None and not (h.get("valid") and h.get("trackSeconds") and h.get("lengthSeconds")):
+                    self.library.invalidate()
                     raise ApiError(t("in TeddyCloud liegt eine unvollständige TAF „{name}“ in {folder} (früher abgebrochen) – "
-                                     "bitte dort löschen und das Hörbuch neu übertragen", name=n, folder=d))
+                                     "bitte dort löschen und das Hörbuch neu übertragen", name=x.name, folder=x.folder))
             log.info("Auftrag %s: [%s] schon vorhanden", jid, short)
-            self._set(jid, state="skipped", finished=time.time(), tafs=own_tafs(paths, short),
+            self._set(jid, state="skipped", finished=time.time(), tafs=idx.paths(short),
                       note=t("schon als eine TAF vorhanden (zum Aufteilen erst in TeddyCloud löschen)") if by_time else None)
             return
 
@@ -702,25 +683,29 @@ class Queue:
         # Plan: [(TAF-Name, [Kapitel])], ein Kapitel = Liste von Stücken (ganze Dateien oder Kapitelbereiche)
         if chunks:
             n = len(chunks)
-            prev_n = {int(m.group(1)) for x in names if (m := PARTS_OF.search(x)) and MARKER.search(x).group(1) == short}
+            prev_n, have = idx.part_counts(short), idx.have_parts(short)
             if prev_n and prev_n != {n}:  # schon anders aufgeteilt: nicht mischen
                 raise ApiError(t("liegt in TeddyCloud schon in {old} Teilen vor, jetzt wären es {n} – nicht gemischt; "
                                  "zum neu Aufteilen die vorhandenen Teile in TeddyCloud löschen",
                                  old=", ".join(map(str, sorted(prev_n))), n=n))
-            plan = [(part_name(clean, k, n, short), merge_units(c) if len(c) > MAX_FILES else [[p] for p in c])
-                    for k, c in enumerate(chunks, 1) if f"{short}-{k}" not in have]
+            todo_parts = [(k, c) for k, c in enumerate(chunks, 1) if k not in have]
+            names = self._names(idx, folder, short, {k: lambda s, k=k: part_name(clean, k, n, s) for k, _ in todo_parts})
+            plan = [(names[k], merge_units(c) if len(c) > MAX_FILES else [[p] for p in c]) for k, c in todo_parts]
             if by_time:
                 split_note = t("in {n} Teile à ca. {m} min aufgeteilt", n=n, m=round(audio_secs(pieces) / n / 60))
             if not plan:
-                self._set(jid, state="skipped", finished=time.time(), note=split_note, tafs=own_tafs(paths, short))
+                self._set(jid, state="skipped", finished=time.time(), note=split_note, tafs=idx.paths(short))
                 return
         else:
-            if any(h.startswith(short + "-") for h in have):
+            if idx.have_parts(short):
                 log.info("Auftrag %s: [%s] als Teile schon vorhanden", jid, short)
-                self._set(jid, state="skipped", finished=time.time(), tafs=own_tafs(paths, short))
+                self._set(jid, state="skipped", finished=time.time(), tafs=idx.paths(short))
                 return
             units = merge_units(pieces) if len(pieces) > MAX_FILES else [[p] for p in pieces]
-            plan = [(f"{clean} [{short}].taf", units)]
+            names = self._names(idx, folder, short, {0: lambda s: f"{clean} [{s}].taf" if s else f"{clean}.taf"})
+            plan = [(names[0], units)]
+        partno = {name: k for k, name in names.items()}
+        nparts = len(chunks) if chunks else 0
         nunits = sum(len(c) for _, c in plan)
         note = note_for(len({f.get("book", 0) for f in files}), len(files), len(pieces), nunits)
         note = "; ".join(x for x in (split_note, chap_note, note) if x) or None
@@ -817,7 +802,9 @@ class Queue:
                     finally:
                         stop.set()
             self._verify(jid, folder, [(taf, len(chunk)) for taf, chunk in plan])
+            self._remember(jid, job, folder, {taf: partno[taf] for taf, _ in plan}, nparts, files)
         finally:
+            self.library.invalidate()
             if created_src:
                 try:
                     self._cleanup(src)
@@ -825,8 +812,40 @@ class Queue:
                     log.warning("Aufräumen von _src_%s fehlgeschlagen: %s", short, e)
         # erst nach dem Aufräumen „fertig“ melden
         self._set(jid, state="done", finished=time.time(), eta=0, pct=100,
-                  tafs=own_tafs(paths + [(folder, taf) for taf, _ in plan], short))
+                  tafs=[p for _, p in sorted([(x.part, x.path) for x in idx.by_mark.get(short, [])]
+                                             + [(partno[taf], join_rel(folder, taf)) for taf, _ in plan])])
         log.info("Auftrag %s: fertig [%s]", jid, short)
+
+    def _names(self, idx, folder, short, make):
+        """Dateinamen {teil: name}. make[teil](kennzeichen oder None). Ohne Kennzeichen nur, wenn eingestellt, die
+        TAF später am Audio-Hash erkennbar ist und keiner der Namen schon belegt ist (z. B. gleicher Titel)."""
+        with_id = {k: f(short) for k, f in make.items()}
+        if self.cfg.taf_id or not self.library.persistent or idx.hashes is False:
+            return with_id
+        plain = {k: f(None) for k, f in make.items()}
+        for name in plain.values():
+            x = idx.at(folder, name)
+            if x and idx.hashes and not x.hash:  # ohne gültigen Kopf: Rest eines abgebrochenen Laufs
+                raise ApiError(t("in TeddyCloud liegt eine unvollständige TAF „{name}“ in {folder} (früher abgebrochen) – "
+                                 "bitte dort löschen und das Hörbuch neu übertragen", name=x.name, folder=folder))
+            if x or self.tc.file_size(folder, name) is not None:
+                return with_id
+        return plain
+
+    def _remember(self, jid, job, folder, parts, n, files):
+        """Audio-Hashes und Inhalt der neuen TAFs merken. Scheitert das, ist die Übertragung trotzdem fertig."""
+        try:
+            hashes = {f["name"]: f["hash"] for f in self.tc.list_tafs(folder) or []}
+            self.library.remember(job["mark"], [(hashes.get(taf), k, n, taf) for taf, k in parts.items()], self._content(job, files))
+            lost = [taf for taf in parts if not hashes.get(taf) and not MARKER.search(taf)]
+        except (ApiError, sqlite3.Error) as e:
+            log.warning("Auftrag %s: konnte mir die TAF nicht merken (%s)", jid, e)
+            lost = [taf for taf in parts if not MARKER.search(taf)]
+        if lost:
+            with self.lock:
+                before = self.jobs[jid].get("warning")
+            self._set(jid, warning="; ".join(([before] if before else []) + [
+                t("Audio-Hash nicht lesbar: teddybridge erkennt diese TAF später nicht als schon übertragen")]))
 
     def _watch_encode(self, jid, folder, taf, secs, later, stop):
         """Während TeddyCloud umwandelt: Grösse der wachsenden TAF abfragen -> Anteil und Restzeit."""

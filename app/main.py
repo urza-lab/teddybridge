@@ -7,6 +7,7 @@ import hmac
 import logging
 import re
 import secrets
+import sqlite3
 import os
 import threading
 import time
@@ -23,8 +24,9 @@ from .i18n import t
 from .clients import Abs, ApiError, Nd, Tc, check_id
 from .fs import Fs
 from .plex import KEY as PLEX_KEY, Plex, cover_id, num, track_artist
+from .library import Library
 from .tracks import Tracks, public
-from .worker import FINAL, MAX_FILES, MARKER, Queue, Reserved, clean_folder, id8, join_rel, scan_paths, series_list, series_seq
+from .worker import FINAL, MAX_FILES, Queue, Reserved, clean_folder, id8, series_list, series_seq, tracks_mark
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
 logging.getLogger("httpx").setLevel(logging.WARNING)  # loggt sonst volle URLs
@@ -65,9 +67,26 @@ for _n, _p in CFG.fs_roots:
     if not os.path.isdir(_p):
         log.warning("Dateiquelle „%s“: Ordner nicht vorhanden oder nicht lesbar (nicht eingehängt?)", _n)
 
+
+def _db_path():
+    """Datenbank: TB_DB_FILE, sonst neben der Konfigurationsdatei (Docker: /config); leer = nur im Speicher."""
+    path = os.environ.get("TB_DB_FILE", "").strip()
+    conf = os.environ.get("TB_CONFIG_FILE", "").strip()
+    if not path and conf:
+        path = os.path.join(os.path.dirname(os.path.abspath(conf)), "teddybridge.db")
+    return path if path and os.access(os.path.dirname(os.path.abspath(path)), os.W_OK) else None
+
+
+LIBRARY = Library(_db_path())
+if not LIBRARY.persistent:
+    log.warning("Keine dauerhafte Datenbank (Docker: Volume für /config einhängen): Zusammenstellungen und Anmeldungen "
+                "gehen beim Neustart verloren")
+    if not CFG.taf_id:
+        log.warning("TAF_ID=0 braucht die Datenbank – Kennzeichen bleiben im Dateinamen")
+
 QUEUE = Queue(CFG, Abs(CFG) if CFG.abs_enabled else None, Tc(CFG), lib_name,  # eigene Verbindungen für den Worker-Thread
               nd=Nd(CFG) if CFG.nd_enabled else None, nd_folder_name=nd_folder_name, fs=FS,
-              plex=Plex(CFG) if CFG.plex_enabled else None)
+              plex=Plex(CFG) if CFG.plex_enabled else None, library=LIBRARY)
 TRACKS = Tracks(ABS, ND, FS, PLEX)
 READONLY = os.environ.get("TB_READONLY") == "1"
 if READONLY:
@@ -89,7 +108,11 @@ else:
 
 SESSION_COOKIE = "tb_session"
 SESSION_TTL = 30 * 86400
-SESSIONS = {}  # sha256(token) -> Ablaufzeit; nur im Speicher, Neustart = neu anmelden
+SESSION_SHORT = 12 * 3600  # ohne „Angemeldet bleiben“ (das Cookie endet zusätzlich mit dem Browser)
+# Prüfwert der Zugangsdaten: nach einem Passwortwechsel gelten gespeicherte Anmeldungen nicht mehr. Nur mit
+# Passwort-Hash – aus einem Klartext-Passwort (UI_PASS) soll nichts Ableitbares in der Datenbank stehen.
+LOGIN_ID = hashlib.sha256(f"{CFG.ui_user}:{CFG.ui_pass_hash}".encode()).hexdigest() if CFG.ui_auth and CFG.ui_pass_hash else None
+SESSIONS = LIBRARY.sessions(LOGIN_ID) if LOGIN_ID else {}  # sha256(token) -> Ablaufzeit
 
 
 def _creds_ok(user, pw):
@@ -136,14 +159,20 @@ def _session_ok(token):
     return bool(exp and exp > time.time())
 
 
-def _new_session():
+def _new_session(ttl):
     now = time.time()
-    for k in [k for k, exp in SESSIONS.items() if exp <= now]:
+    gone = [k for k, exp in SESSIONS.items() if exp <= now]
+    gone += sorted((k for k in SESSIONS if k not in gone), key=SESSIONS.get)[:max(0, len(SESSIONS) - len(gone) - 199)]
+    for k in gone:  # abgelaufene; ab 200 Sitzungen auch die ältesten
         del SESSIONS[k]
-    while len(SESSIONS) >= 200:  # Obergrenze: älteste Sitzung fliegt raus
-        del SESSIONS[min(SESSIONS, key=SESSIONS.get)]
     token = secrets.token_urlsafe(32)
-    SESSIONS[_sid(token)] = now + SESSION_TTL
+    SESSIONS[_sid(token)] = now + ttl
+    if LOGIN_ID:
+        try:
+            LIBRARY.drop_sessions(gone)
+            LIBRARY.add_session(_sid(token), now + ttl, LOGIN_ID)
+        except sqlite3.Error as e:  # Anmelden geht trotzdem, nur nicht über einen Neustart hinaus
+            log.warning("Anmeldung nicht gespeichert (%s)", e)
     return token
 
 
@@ -245,7 +274,8 @@ async def login(request: Request):
         await asyncio.sleep(1)  # bremst Durchprobieren
         return RedirectResponse("/login?fehler=1", status_code=303)
     resp = RedirectResponse("/", status_code=303)
-    resp.set_cookie(SESSION_COOKIE, _new_session(), max_age=SESSION_TTL, httponly=True, samesite="strict", path="/",
+    keep = (form.get("remember") or [""])[0] == "1"
+    resp.set_cookie(SESSION_COOKIE, _new_session(SESSION_TTL if keep else SESSION_SHORT), max_age=SESSION_TTL if keep else None, httponly=True, samesite="strict", path="/",
                     secure=request.url.scheme == "https")  # über Caddy mit HTTPS: Cookie nur noch verschlüsselt
     return resp
 
@@ -255,6 +285,11 @@ async def logout(request: Request):
     token = request.cookies.get(SESSION_COOKIE)
     if token:
         SESSIONS.pop(_sid(token), None)
+        if LOGIN_ID:
+            try:
+                LIBRARY.drop_sessions([_sid(token)])
+            except sqlite3.Error as e:
+                log.warning("Abmeldung nicht gespeichert (%s)", e)
     resp = RedirectResponse("/login" if CFG.ui_auth else "/", status_code=303)
     resp.delete_cookie(SESSION_COOKIE, path="/", httponly=True, samesite="strict")
     return resp
@@ -716,23 +751,39 @@ def fs_cover(lib: str, item_id: str):
     return Response(res[0], media_type=res[1], headers={"Cache-Control": "private, max-age=3600"})
 
 
-_present = {"t": 0, "ids": [], "tafs": {}}
+PRESENT_TTL = 120  # s; eigene Übertragungen und „Bibliothek neu einlesen“ wirken sofort
+
+
+def _index(fresh=False):
+    """Stand der TeddyCloud-Bibliothek. Einlesen ist teuer (TeddyCloud öffnet dabei jede Datei), darum gemerkt."""
+    return LIBRARY.scan(TC, CFG.tc_scan_bases, since=time.time() - (0 if fresh else PRESENT_TTL))
 
 
 @app.get("/api/present")
 def present():
-    """id8-Kennzeichen aller TAFs unterhalb des Basisordners (kurz gecacht), dazu je Kennzeichen die Pfade
-    (relativ zur Bibliothek; ganze TAF zuerst, Teile nach Nummer) für „Tonie zuweisen“ an der Kachel."""
-    if time.time() - _present["t"] > 20 or QUEUE.changed > _present["t"]:
-        hits = {}
-        for b in CFG.tc_scan_bases:
-            for d, n in scan_paths(TC, b):
-                m = MARKER.search(n)
-                if m:
-                    hits.setdefault(m.group(1), []).append((b != CFG.tc_base, int(m.group(2) or 0), join_rel(d, n)))
-        tafs = {k: [p for *_, p in sorted(v)] for k, v in hits.items()}
-        _present.update(t=time.time(), ids=sorted(tafs), tafs=tafs)
-    return {"base": CFG.tc_base, "ids": _present["ids"], "tafs": _present["tafs"]}
+    """Was liegt in TeddyCloud? tafs: je Kennzeichen die Pfade (relativ zur Bibliothek; ganze TAF zuerst, Teile nach
+    Nummer). partial: was als Teil von Sammel-TAFs, Playlists oder Zusammenstellungen vorhanden ist (siehe library)."""
+    idx = _index()
+    return {"base": CFG.tc_base, "ids": sorted(idx.by_mark), "tafs": {m: idx.paths(m) for m in sorted(idx.by_mark)},
+            "partial": LIBRARY.contained(idx)}
+
+
+@app.post("/api/present/rescan")
+def rescan():
+    idx = _index(fresh=True)
+    return {"tafs": len(idx.tafs), "known": sum(1 for x in idx.tafs if x.mark)}
+
+
+def _first_scan():
+    """Beim Start im Hintergrund: übernimmt vorhandene TAFs in die Datenbank, die erste Seite ist dann schneller da."""
+    try:
+        idx = _index()
+        log.info("Bibliothek eingelesen: %d TAFs, davon %d zugeordnet", len(idx.tafs), sum(1 for x in idx.tafs if x.mark))
+    except Exception as e:
+        log.warning("Bibliothek beim Start nicht lesbar (%s)", e if isinstance(e, ApiError) else type(e).__name__)
+
+
+threading.Thread(target=_first_scan, daemon=True, name="first-scan").start()
 
 
 class ReserveRequest(BaseModel):
@@ -755,7 +806,12 @@ def track_list(source: str = Query(..., pattern=r"^(abs|nd|plex|fs)$"), id: str 
     if source != "fs":
         check_id(id)
     name, trs = TRACKS.listing(source, lib, id, kind)
-    return {"id": id, "name": name, "tracks": [public(x) for x in trs]}
+    idx = _index()
+    where = LIBRARY.where(idx, [x["ref"] for x in trs])
+    whole = idx.paths(id8(id, source, kind) if source != "fs" else FS.mark(lib, id))[:1]  # das Album selbst als TAF
+    stem = lambda p: os.path.splitext(os.path.basename(p))[0]  # noqa: E731
+    return {"id": id, "name": name,
+            "tracks": [{**public(x), "in": sorted({stem(p) for p in whole + where[x["ref"]]})[:5]} for x in trs]}
 
 
 class TrackRef(BaseModel):
@@ -1056,6 +1112,80 @@ QUEUE.on_final = _auto_assign
 @app.get("/api/jobs")
 def jobs():
     return QUEUE.snapshot()
+
+
+@app.post("/api/jobs/{jid}/cancel")
+def job_cancel(jid: int):
+    """Wartenden Auftrag abbrechen. Laufende nicht: TeddyCloud lässt sich beim Umwandeln nicht anhalten."""
+    if READONLY:
+        raise HTTPException(403, t("Nur-Lese-Modus: Übertragen ist deaktiviert"))
+    why = QUEUE.cancel(jid)
+    if why == "missing":
+        raise HTTPException(404, t("Auftrag nicht gefunden"))
+    if why:
+        raise HTTPException(409, t("Auftrag läuft schon oder ist abgeschlossen"))
+    return {"ok": True}
+
+
+class OrderRequest(BaseModel):
+    ids: list[int] = Field(min_length=1, max_length=1000)
+
+
+@app.post("/api/jobs/order")
+def job_order(req: OrderRequest):
+    if READONLY:
+        raise HTTPException(403, t("Nur-Lese-Modus: Übertragen ist deaktiviert"))
+    QUEUE.reorder(req.ids)
+    return {"ok": True}
+
+
+# ---------- gespeicherte Zusammenstellungen (nur die Titelliste, keine Audiodateien)
+
+class SavedTrack(TrackRef):
+    artist: str = Field("", max_length=500)
+    album: str = Field("", max_length=500)
+    duration: float = Field(0, ge=0, le=1e6)
+
+
+class Compilation(BaseModel):
+    id: int | None = None  # vorhandene überschreiben
+    name: str = Field(min_length=1, max_length=120)
+    tracks: list[SavedTrack] = Field(min_length=1, max_length=500)
+
+
+@app.get("/api/compilations")
+def compilations():
+    """Alle gespeicherten, neueste zuerst; „present“: liegt genau in dieser Form schon als TAF in TeddyCloud."""
+    cs = LIBRARY.compilations()
+    idx = _index() if cs else None
+    return {"persistent": LIBRARY.persistent,
+            "items": [{**c, "present": bool(idx.paths(tracks_mark(c["tracks"])))} for c in cs]}
+
+
+@app.post("/api/compilations")
+def compilation_save(req: Compilation):
+    if READONLY:
+        raise HTTPException(403, t("Nur-Lese-Modus: Speichern ist deaktiviert"))
+    name = req.name.strip()
+    if not name:
+        raise HTTPException(422, t("Zusammenstellung: Name fehlt"))
+    for x in req.tracks:
+        if x.source != "fs":
+            x.lib = None  # wie beim Übertragen: gehört nicht zum Titel
+    cid = LIBRARY.save_compilation(name, [x.model_dump() for x in req.tracks], req.id)
+    if cid is None:
+        raise HTTPException(409, t("Zu viele gespeicherte Zusammenstellungen – bitte alte löschen"))
+    return {"id": cid}
+
+
+@app.delete("/api/compilations/{cid}")
+def compilation_delete(cid: int):
+    """Löscht nur die gespeicherte Liste, nie eine TAF."""
+    if READONLY:
+        raise HTTPException(403, t("Nur-Lese-Modus: Speichern ist deaktiviert"))
+    if not LIBRARY.delete_compilation(cid):
+        raise HTTPException(404, t("Zusammenstellung nicht gefunden"))
+    return {"ok": True}
 
 
 @app.post("/api/jobs/clear")

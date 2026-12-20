@@ -27,6 +27,7 @@ class Config:
     trusted_proxies: tuple = ()
     plex_url: str = ""
     plex_token: str = ""
+    taf_id: bool = True  # Kennzeichen [ID] im Dateinamen der TAF
     fs_roots: tuple = ()  # ((Name, Pfad), ...) – Dateiquelle, z. B. NAS per NFS/SMB
     tc_base_extra: tuple = ()  # weitere Ordner, die nur auf vorhandene TAFs durchsucht werden (nie beschrieben)
     ui_lang: str = ""  # "de"/"en" = fest; leer = Browser-Sprache, umschaltbar in der Oberfläche
@@ -68,7 +69,7 @@ class MissingConfig(SystemExit):
 
 
 # Schlüssel, die die Einrichtung (Weboberfläche) in TB_CONFIG_FILE schreiben darf
-SETUP_KEYS = ("TC_URL", "TC_AUTH", "TC_BASE", "ABS_URL", "ABS_TOKEN", "ND_URL", "ND_USER", "ND_PASS", "PLEX_URL", "PLEX_TOKEN", "FS_ROOTS",
+SETUP_KEYS = ("TC_URL", "TC_AUTH", "TC_BASE", "ABS_URL", "ABS_TOKEN", "ND_URL", "ND_USER", "ND_PASS", "PLEX_URL", "PLEX_TOKEN", "TAF_ID", "FS_ROOTS",
               "UI_USER", "UI_PASS_HASH", "UI_LANG", "FRAME_ANCESTORS", "DISCORD_WEBHOOK", "TRUSTED_PROXIES")
 
 
@@ -241,6 +242,7 @@ def load(env=None) -> Config:
         nd_url=env.get("ND_URL", "").strip().rstrip("/"),
         nd_user=env.get("ND_USER", "").strip(),
         nd_pass=env.get("ND_PASS", "").strip(),
+        taf_id=env.get("TAF_ID", "").strip().lower() not in ("0", "false", "no", "off"),
         plex_url=env.get("PLEX_URL", "").strip().rstrip("/"),
         plex_token=env.get("PLEX_TOKEN", "").strip(),
         ui_user=ui_user,

@@ -79,7 +79,7 @@ def main():
         check(encode_wait([{"dur": 16.7 * 3600}]) > 4 * 3600, "Wartezeit wächst mit der Hörzeit (17 h Hörbuch > 4 h)")
         check(encode_wait([{"dur": 0, "size": 500 << 20}]) > 3 * 3600, "Dateiquelle ohne Dauer: aus Grösse geschätzt")
         print("Planung (Stücke, Buchgrenzen, ohne ffmpeg)")
-        from app import worker
+        from app import library, worker
         f1 = {"ext": "m4b", "dur": 30.0, "chapters": [(0.0, 10.0), (10.0, 20.0), (20.0, 30.0)], "book": 0}
         f2 = {"ext": "mp3", "dur": 5.0, "book": 1}
         ps = worker.expand([f1, f2])
@@ -152,8 +152,8 @@ def main():
         check(worker.part_name("Buch", 3, 12, "abcd1234") == "Buch - Teil 03 von 12 [abcd1234-3].taf"
               and worker.part_name("Buch", 2, 2, "abcd1234") == "Buch - Teil 2 von 2 [abcd1234-2].taf",
               "Teil-Namen: führende Null ab 10 Teilen, Kennzeichen ohne")
-        check(worker.markers(["Buch - Teil 03 von 12 [abcd1234-3].taf"]) == {"abcd1234-3"}, "Kennzeichen erkannt")
-        check(worker.PARTS_OF.search("Buch - Part 03 of 12 [abcd1234-3].taf").group(1) == "12", "Teilzahl (EN) erkannt")
+        check(library.MARKER.search("Buch - Teil 03 von 12 [abcd1234-3].taf").groups() == ("abcd1234", "3"), "Kennzeichen erkannt")
+        check(library.PARTS_OF.search("Buch - Part 03 of 12 [abcd1234-3].taf").group(1) == "12", "Teilzahl (EN) erkannt")
 
         real = chapters.available
         chapters.available = lambda: False

@@ -398,6 +398,25 @@ class Tc:
         except ValueError:
             return None
 
+    def list_tafs(self, rel):
+        """Ordner samt Audio-Hash aus dem TAF-Kopf: [{name, dir, hash}], hash = "" ohne gültigen Kopf.
+        Ältere TeddyCloud ohne fileIndexV2: gleiche Liste ohne Hash. None bei HTTP-Fehler."""
+        if not getattr(self, "_no_v2", False):
+            r = self._request("GET", "/api/fileIndexV2", "fileIndexV2", params={"path": rel, **self.LIB})
+            if r.status_code in (401, 403):
+                raise ApiError(t("TeddyCloud: Zugriff verweigert (HTTP {status}, TC_AUTH prüfen)", status=r.status_code))
+            if r.status_code == 404:
+                self._no_v2 = True
+            elif r.status_code == 200:
+                try:
+                    return [{"name": f["name"], "dir": bool(f.get("isDir")),
+                             "hash": str((f.get("tafHeader") or {}).get("sha1Hash") or "").lower()}
+                            for f in r.json()["files"] if f.get("name") not in (None, ".", "..")]
+                except (ValueError, KeyError, TypeError, AttributeError):
+                    pass
+        files = self.list_dir(rel)
+        return None if files is None else [{"name": f["name"], "dir": bool(f.get("isDirectory")), "hash": ""} for f in files if f.get("name")]
+
     def taf_header(self, rel_dir, name):
         """TAF-Kopf (valid, lengthSeconds, trackSeconds) über fileIndexV2, None wenn nicht verfügbar."""
         try:

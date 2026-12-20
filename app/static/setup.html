@@ -121,6 +121,8 @@ a{color:var(--acc)}
         </select>
       </label>
       <label>Basisordner in der TeddyCloud-Bibliothek („/“ = oberste Ebene)<input id="TC_BASE" placeholder="teddybridge"></label>
+      <label class="check"><input type="checkbox" id="noTafId"> Dateinamen ohne Kennzeichen [ID]</label>
+      <p class="hint">teddybridge erkennt Übertragenes dann am Audio-Hash. Haben zwei TAFs im selben Ordner denselben Namen, bekommt die zweite trotzdem ein Kennzeichen.</p>
       <label>Adresse von TeddyCloud im Browser, für die Anzeige in TeddyCloud (Plugin)<input id="FRAME_ANCESTORS" placeholder="https://teddycloud.example.com"></label>
       <label>IP des Reverse Proxys (falls vorhanden)<input id="TRUSTED_PROXIES" placeholder="192.0.2.10"></label>
       <label>Discord-Webhook (Meldung je Auftrag)<input id="DISCORD_WEBHOOK" type="password" autocomplete="off"></label>
@@ -128,7 +130,7 @@ a{color:var(--acc)}
 
     <div class="card">
       <label id="curPassBox" hidden>Aktuelles Passwort von teddybridge (zur Bestätigung)<input id="currentPass" type="password" autocomplete="current-password"></label>
-      <p class="hint" id="restartHint" hidden>Speichern startet teddybridge neu; danach meldest du dich neu an.</p>
+      <p class="hint" id="restartHint" hidden>Speichern startet teddybridge neu.</p>
       <p class="err" id="saveErr" hidden></p>
       <p class="res ok" id="saveOk" hidden></p>
       <div class="actions"><button class="primary" type="submit" id="save">Speichern und starten</button><span class="hint" id="where"></span></div>
@@ -145,7 +147,7 @@ const EN = {
   'Benutzer (falls TeddyCloud eine Anmeldung hat)':'User (if TeddyCloud requires a login)','Passwort':'Password',
   'Verbindung testen':'Test connection','Ordner prüfen':'Check folders',
   '2. Quellen':'2. Sources','Mindestens eine. teddybridge liest dort nur, es schreibt nie.':'At least one. teddybridge only reads there, it never writes.',
-  'Audiobookshelf':'Audiobookshelf','Navidrome':'Navidrome','So findest du das Token':'How to find the token','. teddybridge nutzt nur Musikbibliotheken und Audio-Playlists.':'. teddybridge only uses music libraries and audio playlists.','Ordner (z. B. NAS)':'Folders (e.g. NAS)',
+  'Audiobookshelf':'Audiobookshelf','Navidrome':'Navidrome','Dateinamen ohne Kennzeichen [ID]':'File names without the [ID] marker','teddybridge erkennt Übertragenes dann am Audio-Hash. Haben zwei TAFs im selben Ordner denselben Namen, bekommt die zweite trotzdem ein Kennzeichen.':'teddybridge then recognizes transferred items by their audio hash. If two TAFs in the same folder have the same name, the second one still gets a marker.','So findest du das Token':'How to find the token','. teddybridge nutzt nur Musikbibliotheken und Audio-Playlists.':'. teddybridge only uses music libraries and audio playlists.','Ordner (z. B. NAS)':'Folders (e.g. NAS)',
   'Adresse':'Address','API-Token (eigener Benutzer mit Lesen + Herunterladen)':'API token (dedicated user with read + download)',
   'Benutzer (ohne Admin-Rechte)':'User (without admin rights)',
   'Ordner als Name=/pfad, mehrere mit ;':'Folders as Name=/path, several separated by ;',
@@ -172,7 +174,7 @@ const EN = {
   'Einstellungen':'Settings','← zurück zu teddybridge':'← back to teddybridge',
   'Code ins Log schreiben':'Write code to the log','Code steht jetzt im Log (10 min gültig).':'The code is now in the log (valid for 10 min).',
   'Aktuelles Passwort von teddybridge (zur Bestätigung)':'Current teddybridge password (to confirm)',
-  'Speichern startet teddybridge neu; danach meldest du dich neu an.':'Saving restarts teddybridge; you log in again afterwards.',
+  'Speichern startet teddybridge neu.':'Saving restarts teddybridge.',
   'Speichern und neu starten':'Save and restart',
 };
 const de = document.documentElement.lang !== 'en';
@@ -198,7 +200,7 @@ if (MODE === 'settings') {
 }
 const FIELDS = ['TC_URL','tcUser','tcPass','ABS_URL','ABS_TOKEN','ND_URL','ND_USER','ND_PASS','PLEX_URL','PLEX_TOKEN','FS_ROOTS',
                 'UI_USER','uiPass','uiPass2','UI_LANG','TC_BASE','FRAME_ANCESTORS','TRUSTED_PROXIES','DISCORD_WEBHOOK'];
-const KEYFIELDS = {TC_AUTH:['tcUser','tcPass'], UI_PASS_HASH:['uiPass','uiPass2']};
+const KEYFIELDS = {TAF_ID:['noTafId'], TC_AUTH:['tcUser','tcPass'], UI_PASS_HASH:['uiPass','uiPass2']};
 const SECRETFIELD = {TC_AUTH:'tcPass', ABS_TOKEN:'ABS_TOKEN', ND_PASS:'ND_PASS', PLEX_TOKEN:'PLEX_TOKEN', UI_PASS_HASH:'uiPass', DISCORD_WEBHOOK:'DISCORD_WEBHOOK'};
 
 async function api(path, body) {
@@ -210,14 +212,14 @@ async function api(path, body) {
 function collect() {
   const v = {};
   for (const id of FIELDS) v[id] = $(id).value;
-  for (const id of ['useAbs','useNd','usePlex','useFs','noLogin']) v[id] = $(id).checked;
+  for (const id of ['useAbs','useNd','usePlex','useFs','noLogin','noTafId']) v[id] = $(id).checked;
   return v;
 }
 function toggle() {
   $('sub-abs').hidden = !$('useAbs').checked; $('sub-nd').hidden = !$('useNd').checked; $('sub-plex').hidden = !$('usePlex').checked; $('sub-fs').hidden = !$('useFs').checked;
   $('sub-login').hidden = $('noLogin').checked;
 }
-for (const id of ['useAbs','useNd','usePlex','useFs','noLogin']) $(id).addEventListener('change', toggle);
+for (const id of ['useAbs','useNd','usePlex','useFs','noLogin','noTafId']) $(id).addEventListener('change', toggle);
 
 async function showWizard() {
   const {ok, d} = await api(API + '/state');
@@ -226,7 +228,7 @@ async function showWizard() {
   $('unlock').hidden = true; $('wizard').hidden = false;
   for (const [k, val] of Object.entries(d.values)) if ($(k)) $(k).value = val || '';
   $('tcUser').value = d.tcUser || '';
-  $('useAbs').checked = !!d.values.ABS_URL; $('useNd').checked = !!d.values.ND_URL; $('usePlex').checked = !!d.values.PLEX_URL; $('useFs').checked = !!d.values.FS_ROOTS;
+  $('useAbs').checked = !!d.values.ABS_URL; $('useNd').checked = !!d.values.ND_URL; $('usePlex').checked = !!d.values.PLEX_URL; $('useFs').checked = !!d.values.FS_ROOTS; $('noTafId').checked = ['0','false','no','off'].includes((d.values.TAF_ID||'').toLowerCase());
   for (const [k, set] of Object.entries(d.secrets)) if (set && $(SECRETFIELD[k])) $(SECRETFIELD[k]).placeholder = T('gespeichert – leer lassen = unverändert');
   for (const k of d.fixed) for (const id of (KEYFIELDS[k] || [k])) if ($(id)) { $(id).disabled = true; $(id).title = T('von der Umgebung gesetzt'); $(id).placeholder = T('von der Umgebung gesetzt'); }
   if (d.fixed.includes('ABS_URL')) $('useAbs').checked = true;

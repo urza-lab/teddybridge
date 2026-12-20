@@ -13,14 +13,14 @@ A web UI to browse audiobooks, radio plays and music from **Audiobookshelf**, **
 | **Purpose** | Get audiobooks/albums from existing media servers into TeddyCloud without copying and converting files by hand. |
 | **Sources** | Audiobookshelf, Navidrome, Plex and/or folders in the file system (e.g. a NAS via NFS/SMB) – at least one, any combination. All **read-only**. |
 | **Target** | The TeddyCloud library. teddybridge only creates files. It deletes nothing but its own temporary `_src_*` folders – and a TAF that the same run created itself and that is provably incomplete after TeddyCloud aborted (before the automatic retry). The only change to existing settings: on request it assigns one of its own TAFs to an existing Tonie figure, after confirmation (since 1.5). |
-| **Tech** | Python 3.11+, FastAPI/uvicorn, httpx, a single HTML page with vanilla JS and no build step. No database. Optional ffmpeg (m4b chapters, merging formats other than MP3, cutting long files and finding pauses); always included in the Docker image. |
+| **Tech** | Python 3.11+, FastAPI/uvicorn, httpx, a single HTML page with vanilla JS and no build step. A small SQLite file (since 1.8) for recognition, saved compilations and logins. Optional ffmpeg (m4b chapters, merging formats other than MP3, cutting long files and finding pauses); always included in the Docker image. |
 | **Deployment** | Docker container (prebuilt image `ghcr.io/urza-lab/teddybridge`) or systemd service, both hardened (templates in `deploy/`). First-time setup in the browser (since 1.2) or via environment variables. Meant for a trusted home network, optionally behind an internal reverse proxy with HTTPS. **Do not expose it to the internet.** |
 | **Security** | Login with scrypt hash and HttpOnly session cookie. Credentials for ABS, Navidrome and TeddyCloud stay in the backend. Security headers (CSP; framing only by origins listed in `FRAME_ANCESTORS`). No known vulnerabilities in dependencies (pip-audit, as of 2026-11-08). See [Security](#security). |
 
 ## How it works
 
 1. **Browse:** libraries, series/artists, collections/playlists, folders, search and covers. All requests to the sources go through the backend; the browser never sees a token.
-2. **Status:** Every TAF carries an 8-character marker in its name, e.g. `Title [1a2b3c4d].taf`. If that marker already exists anywhere below the base folder, the item counts as transferred and is skipped, even if it was renamed or moved.
+2. **Status:** teddybridge recognizes its TAFs anywhere below the base folder, even if they were renamed or moved, and skips what is already there. It uses two things: the 8-character marker in the file name, e.g. `Title [1a2b3c4d].taf`, and (since 1.8) the audio hash that TeddyCloud reports for every TAF. See [Recognizing what is already there](#recognizing-what-is-already-there).
 3. **Transfer:** Selected items go into a queue and are processed **one after another**, because TeddyCloud uses a lot of CPU while encoding:
    1. create a temporary folder `<target>/_src_<id>` in TeddyCloud,
    2. download the audio files from the source one by one (local temp directory) and upload them,
@@ -33,7 +33,19 @@ A web UI to browse audiobooks, radio plays and music from **Audiobookshelf**, **
 7. **Phone-friendly UI** (since 1.6): see [Using it on a phone](#using-it-on-a-phone).
 8. **Notifications:** optionally via Discord webhook per job – ✅ done (chapters, duration, folder) or ❌ error with reason; for batches of several jobs also a summary (transferred, skipped, errors). Mentions (`@everyone` etc. in titles) are disabled.
 
-The queue lives in memory only. A restart discards pending jobs; this is intended.
+The queue lives in memory only. A restart discards pending jobs; this is intended. Waiting jobs can be reordered (drag the handle ⠿) and cancelled, one by one or all at once (since 1.8). The running job cannot be cancelled, so that TeddyCloud is never left with half an encode.
+
+### Recognizing what is already there
+
+Since 1.8, teddybridge remembers the audio hash and the tracks of every TAF it creates, in a SQLite file next to the settings (`/config/teddybridge.db` in Docker, see `TB_DB_FILE`):
+
+- **In TC**: the item is there as a TAF of its own, or all its tracks are there in other TAFs.
+- **Partially in TC (4/12)**: only some of its tracks are there, e.g. in a compilation. The item can still be transferred. “**Tracks**” shows for each track which TAFs contain it.
+- **File names without the marker:** tick “File names without the [ID] marker” in the settings, or set `TAF_ID=0`. New TAFs are then called just `Title.taf`. If that name is already taken in the folder, the new file still gets a marker. Existing files are not renamed, but you can now remove the marker yourself in TeddyCloud.
+- **TAFs from before 1.8** are recorded automatically on the first scan, as long as the marker is still in their name. Let teddybridge scan once **before** you remove markers: a TAF whose marker was already gone cannot be matched. Which tracks an older TAF contains is unknown, so it counts only for its own item.
+- **Scans** run at startup, after transfers, when a page is opened and the last result is older than 2 minutes, and on demand with “**Rescan TeddyCloud**” in the ⋯ menu. There is no timer.
+
+The database never decides *whether* a file exists; that always comes from TeddyCloud. If you delete a TAF there, the item counts as missing again. If the database is lost, TAFs with a marker are still recognized; those without one are not, so include `/config` in your backups if you use `TAF_ID=0`. An old TeddyCloud that reports no audio hash keeps the markers.
 
 ### Using it on a phone
 
@@ -42,6 +54,8 @@ Since 1.6 the UI is laid out for phones first, also inside TeddyCloud (web v1 an
 - A compact header: library picker (source and library), search with a sort button, *All / Series / Collections* and a “**new only**” filter that hides what is already in TeddyCloud. The header slides away while scrolling down.
 - Tap tiles to select them; an empty circle means not selected. Series, collections, search results and folders have “**Select all**” (skips items already in TeddyCloud). More items load while scrolling.
 - With a selection, a bar at the bottom shows the count and total duration. **Next** opens the “To TeddyCloud” sheet: review the list, destination, “as one TAF”, “Assign to a Tonie afterwards”, and under *Advanced* the options for parts and chapters, each with its explanation.
+- The button next to the sort button switches between tiles and a compact **list** (since 1.8). With a mouse, **Shift+click** selects everything between two items.
+- The sheet remembers your last destination and offers recently used folders; “as one TAF” is remembered too, and the name is suggested from the selection (common series, album or artist).
 - The queue opens from the header button (spinner and number of open jobs); running jobs come first. Tiles show “in progress” while queued and “in TC” when done.
 - Inside TeddyCloud, teddybridge follows TeddyCloud's **light/dark theme** and **language** (unless `UI_LANG` is set), and fills the visible height above web v2's bottom tab bar. The ⋯ menu has settings, language, log out and “Open in its own window”.
 
@@ -95,7 +109,7 @@ Build your own TAF from single tracks of any albums and sources, in any order (r
 - **Order:** drag the handle ⠿ (finger or mouse; the list scrolls along), or focus it and use the arrow keys. ✕ removes a track from the list, never the original file.
 - **Next** leads to the usual sheet with destination, “Assign to a Tonie afterwards”, parts of 60 min and chapters.
 
-Each track becomes one chapter. A single file with chapter marks (m4b) is listed by chapter, so you can pick single chapters (needs ffmpeg). Above 99 tracks the UI asks whether to merge or split, at most 500 tracks. Durations and tags of the file source are read with ffprobe; without it, only file names are shown. The compilation is remembered in the browser until it is sent or cleared. Placement: `TC_BASE/Collections` (German UI: `Sammlungen`) or your own subfolder. Marker `t` + hash over the tracks: the same tracks in the same order are skipped, even under a different name.
+Each track becomes one chapter. A single file with chapter marks (m4b) is listed by chapter, so you can pick single chapters (needs ffmpeg). Above 99 tracks the UI asks whether to merge or split, at most 500 tracks. Durations and tags of the file source are read with ffprobe; without it, only file names are shown. The compilation is remembered in the browser until it is sent or cleared. Compilations are **saved** when you transfer them, or with “**Save**” (since 1.8): open, change or delete them under “Saved compilations” in the ⋯ menu. Only the list is saved; transferring a changed list creates a new TAF, and the previous one stays until you delete it in TeddyCloud. Placement: `TC_BASE/Collections` (German UI: `Sammlungen`) or your own subfolder. Marker `t` + hash over the tracks: the same tracks in the same order are skipped, even under a different name.
 
 ### Assign to a Tonie
 
@@ -189,7 +203,9 @@ Both empty = **no login** (note in the log). That is fine if only trusted people
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `TC_BASE` | `teddybridge` | Base folder in the TeddyCloud library. Files are placed here and existing TAFs are searched here. `TC_BASE=/` uses the library root, without an extra folder; teddybridge then searches the whole library for existing items (`TC_BASE_EXTRA` is not needed) and can assign any TAF in it. Each search sends one request per folder, and TeddyCloud opens every file in it, so large libraries (or ones on a NAS) make page load and each transfer slower. The search goes 6 folder levels deep. Empty = default. |
+| `TC_BASE` | `teddybridge` | Base folder in the TeddyCloud library. Files are placed here and existing TAFs are searched here. `TC_BASE=/` uses the library root, without an extra folder; teddybridge then searches the whole library for existing items (`TC_BASE_EXTRA` is not needed) and can assign any TAF in it. Each scan sends one request per folder, and TeddyCloud opens every file in it, so it takes longer with large libraries (or ones on a NAS). The result is reused for 2 minutes and by all jobs already in the queue. The search goes 6 folder levels deep. Empty = default. |
+| `TAF_ID` | `1` | `0` = new TAFs without the `[ID]` marker in their name (since 1.8, needs the database; see [Recognizing what is already there](#recognizing-what-is-already-there)). |
+| `TB_DB_FILE` | next to `TB_CONFIG_FILE` | Path of the SQLite database (since 1.8). Without it and without `TB_CONFIG_FILE`, or if the folder is not writable, saved compilations and logins are lost on restart and markers stay in the file names. |
 | `TC_BASE_EXTRA` | – | Further library folders (comma-separated) that are **only searched** for existing items – e.g. a previous base folder, so nothing is transferred twice. teddybridge never writes there; Tonies already assigned stay untouched. |
 | `TC_AUTH` | – | `user:pass` if TeddyCloud requires a login: TeddyCloud's own web login (setting `frontend.web_auth_enabled`, newer versions) or Basic Auth of a proxy in front of it. teddybridge logs in once and keeps the session; after a rejected login it waits 5 minutes before trying again (TeddyCloud locks an IP after 5 failures for 10 minutes). With **teddycloud_cfw** (users with permissions, optional 2FA, since 1.6.1): use a separate user **without 2FA** and without “must change password”, allowed to read/write/encode in the library and to read/change Tonies; teddybridge reports clearly if one of these blocks it. In a Docker env file, put the value in single quotes if the password contains `$`, `"` or `\`. |
 | `LISTEN` | `0.0.0.0:8085` | Address and port |
@@ -308,6 +324,7 @@ venv/bin/python tests/test_audio.py   # MP3 merging, m4b chapters, parts and pau
 venv/bin/python tests/test_setup.py   # setup and settings page: one-time codes, tests, saving, restart
 venv/bin/python tests/test_plex.py     # Plex source: browsing, playlists, m4b chapters, token handling
 venv/bin/python tests/test_compilation.py  # compilations from single tracks across all sources
+venv/bin/python tests/test_library.py  # database: recognition by audio hash, names without marker, queue, saved compilations, logins
 ```
 
 Starts mock servers for Audiobookshelf, Navidrome, Plex and TeddyCloud (`mock/`) plus a simulated NAS directory and checks login, browsing, transfer, duplicates, splitting, merging (verified byte by byte, or every chapter decoded and measured), m4b chapters (ABS and file source), parts of about 60 min, chapters cut in pauses, multi-audiobook TAFs, assigning and reserving Tonies (also when queuing; including refusals and that nothing changes then), starting with only one source, both languages, cleanup on errors, path escapes, security headers, and that **no secret appears in the log or UI**. Passwords in tests and mocks are made up.
@@ -349,7 +366,7 @@ teddybridge is built for a **trusted local network**. Whoever can log in may rea
 | Navidrome login per the Subsonic protocol (`md5(password+salt)`) | low | Use a dedicated Navidrome user with its own password |
 | `TC_AUTH` (and the TeddyCloud session) is sent to TeddyCloud unencrypted over `http://` | low (LAN) | Reach TeddyCloud via HTTPS if possible |
 | File source: someone who can **write** to the share could in theory swap in a symlink between path check and open (TOCTOU) | low | Mount the share read-only; anyone with write access should be trusted |
-| Sessions in memory only, valid for 30 days | low | A restart logs everyone out |
+| Sessions are valid for 30 days with “Stay signed in”, otherwise until the browser closes (at most 12 h), and survive a restart (since 1.8) | low | Only a hash of the session token is stored; logging out ends the session, changing the password ends all |
 | Setup page (only without configuration): anyone with the one-time code from the log can configure the instance | low | Complete the setup right after the first start; the code is only shown in the log |
 | Settings page without login: anyone on the network can request a one-time code, but only someone who can read the log can use it | low | Set a login; then the page needs the session and the current password |
 | Assign to a Tonie changes an existing figure's content (the only change to existing TeddyCloud settings) | low | Only on button press with confirmation, only existing figures and own TAFs, refused if the assignment changed meanwhile; old source shown and logged; set a login if others are on the network |
