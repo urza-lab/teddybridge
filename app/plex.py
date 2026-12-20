@@ -177,13 +177,15 @@ class Plex:
         return None
 
     def download(self, p, dest, tries=4):
-        """Originaldatei gestreamt laden (keine Umwandlung durch Plex), Länge prüfen."""
+        """Originaldatei gestreamt laden (keine Umwandlung durch Plex).
+        Ob sie vollständig ist, zeigt die Länge der Antwort (Content-Length, prüft httpx). Die Grösse aus der
+        Plex-Datenbank taugt dafür nicht: Sie stimmt nicht mehr, sobald die Datei nach dem Scan geändert wurde (Tags)."""
         if not p or not PART.match(p["key"]):
             raise ApiError(t("Plex: zu diesem Titel gibt es keine Audiodatei"))
         for attempt in range(1, tries + 1):
             try:
                 got = 0
-                with self.c.stream("GET", p["key"], params={"download": 1}, headers={"Accept": "*/*"}) as r:
+                with self.c.stream("GET", p["key"], params={"download": 1}, headers={"Accept": "*/*", "Accept-Encoding": "identity"}) as r:
                     if r.status_code != 200:
                         raise ApiError(t("Plex Download: HTTP {status} (Datei auf dem Plex-Server erreichbar? Darf der Benutzer "
                                          "herunterladen?)", status=r.status_code))
@@ -191,8 +193,10 @@ class Plex:
                         for chunk in r.iter_bytes(1 << 16):
                             f.write(chunk)
                             got += len(chunk)
+                if not got:
+                    raise ApiError(t("Plex Download: leere Datei"))
                 if p["size"] and got != p["size"]:
-                    raise httpx.ReadError(f"{got} von {p['size']} Bytes")
+                    log.info("Plex Download: %d Bytes, in der Plex-Datenbank stehen %d (Datei seit dem Scan geändert?)", got, p["size"])
                 return
             except httpx.HTTPError as e:
                 if attempt == tries:

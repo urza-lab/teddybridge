@@ -63,8 +63,8 @@ def main():
         check([x["name"] for x in get("libraries")] == ["Kindermusik", "Hörbücher"], "nur Musikbibliotheken (keine Filme)")
         d = get("libraries/2/items", limit=48, page=0)
         d2 = get("libraries/2/items", limit=48, page=1)
-        check(d["total"] == 63 and len(d["items"]) == 48 and len(d2["items"]) == 15, "Alben seitenweise mit Gesamtzahl")
-        check(d["items"][0]["title"] == "Altes Album" and d["items"][0]["files"] == 2 and d["items"][0]["author"] == "Rolf", "Titel A–Z, Anzahl, Künstler")
+        check(d["total"] == 65 and len(d["items"]) == 48 and len(d2["items"]) == 17, "Alben seitenweise mit Gesamtzahl")
+        check([x["title"] for x in d["items"][:2]] == ["Abbruch", "Altes Album"] and d["items"][1]["files"] == 2 and d["items"][1]["author"] == "Rolf", "Titel A–Z, Anzahl, Künstler")
         check(get("libraries/2/items", sort="addedAt", desc=True)["items"][0]["title"] == "Lieblingslieder", "zuletzt hinzugefügt")
         arts = get("libraries/2/series")
         check([a["name"] for a in arts] == ["Rolf", "Viele", "Zirkusband"], "Künstler")
@@ -90,6 +90,10 @@ def main():
         check(j["state"] == "done" and names(j) == ["Tusch", "Erstes", "Uralt", "Drittes"] and j["folder"] == "teddybridge/Playlists",
               "Playlist: genau in der Reihenfolge von Plex, eine TAF")
         check(j["mark"] == pls[0]["mark"] and j["mark"].startswith("y"), "Playlist-Kennzeichen")
+        j = run(**item("305", "Neu getaggt"))
+        check(j["state"] == "done" and names(j) == ["Getaggt A", "Getaggt B"], f"Grösse in Plex veraltet (Datei neu getaggt): geht trotzdem ({j['error'] or ''})")
+        j = run(**item("306", "Abbruch"))
+        check(j["state"] == "error" and "Verbindungsfehler" in j["error"] and not j["tafs"], f"abgebrochener Download wird erkannt ({j['error']})")
         j = run(**item("302", "Altes Album"))
         check(j["state"] == "error" and "404" in j["error"], "fehlende Datei: klare Meldung")
 

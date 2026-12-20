@@ -229,6 +229,7 @@ EN = {
     "Plex: zu diesem Titel gibt es keine Audiodatei": "Plex: there is no audio file for this track",
     "Plex Download: HTTP {status} (Datei auf dem Plex-Server erreichbar? Darf der Benutzer herunterladen?)":
         "Plex download: HTTP {status} (is the file reachable on the Plex server? Is the user allowed to download?)",
+    "Plex Download: leere Datei": "Plex download: empty file",
     "Plex: Adresse und Token eintragen": "Plex: enter address and token",
     "Plex erreichbar, aber keine Musikbibliothek gefunden": "Plex reachable, but no music library found",
     "Plex erreichbar: {n} Musikbibliotheken ({names})": "Plex reachable: {n} music libraries ({names})",

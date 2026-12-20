@@ -695,6 +695,12 @@ _plex_album("301", "2", "201", "Rolf", "Lieblingslieder", [("403", "Drittes", 2,
                                                           ("401", "Erstes", 1, 1, None)], 1999, 30)
 _plex_album("302", "2", "201", "Rolf", "Altes Album", [("404", "Uralt", 1, 1, None), ("405", "DLFAIL", 1, 2, None)], 1980, 10)
 _plex_album("303", "2", "202", "Zirkusband", "Manege frei", [("406", "Tusch", 1, 1, None)], 2010, 20)
+# Dateien nach dem Scan geändert (z. B. neu getaggt): die Grösse in der Plex-Datenbank stimmt nicht mehr
+_plex_album("305", "2", "203", "Viele", "Neu getaggt", [("408", "Getaggt A", 1, 1, None), ("409", "Getaggt B", 1, 2, None)], 2012, 2)
+for _t in ("408", "409"):
+    PLEX_TRACKS[_t]["Media"][0]["Part"][0]["size"] -= 100
+# Verbindung bricht mitten in der Datei ab
+_plex_album("306", "2", "203", "Viele", "Abbruch", [("410", "CUTOFF", 1, 1, None)], 2013, 3)
 for _n in range(60):
     _plex_album(str(500 + _n), "2", "203", "Viele", f"Serie {_n:02d}", [(str(700 + _n), f"S{_n}", 1, 1, None)], 2011, 1)
 PLEX_PLAYLISTS = {"901": {"ratingKey": "901", "type": "playlist", "title": "Autofahrt", "playlistType": "audio", "smart": False,
@@ -731,6 +737,14 @@ class PlexHandler(Base):
             s = PLEX_TRACKS.get(p[2])
             if not s or "DLFAIL" in s["title"]:
                 return self.send(404, "Not Found")
+            if "CUTOFF" in s["title"]:
+                self.send_response(200)
+                self.send_header("Content-Type", "audio/mpeg")
+                self.send_header("Content-Length", str(len(s["_data"])))
+                self.end_headers()
+                self.wfile.write(s["_data"][:50])
+                self.close_connection = True
+                return
             if s.get("_path"):
                 with open(s["_path"], "rb") as fh:
                     return self.send(200, fh.read(), "audio/mp4")
