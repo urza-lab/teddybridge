@@ -92,6 +92,24 @@ def main():
         move(tb, "teddybridge/B ohne ID.taf")
         check(present(c)["tafs"].get(jb["mark"]) == ["teddybridge/B ohne ID.taf"], "danach auch ohne Kennzeichen")
 
+        print("Ordner, die TeddyCloud nicht öffnen kann")
+        lang = "teddybridge/" + "/".join(["Ein recht langer Ordnername"] * 5)
+        os.makedirs(os.path.join(lib, lang))
+        os.makedirs(os.path.join(lib, "teddybridge/UNLESBAR"))
+        shutil.copy(os.path.join(lib, "teddybridge/B ohne ID.taf"), os.path.join(lib, lang, "x.taf"))
+        c = app(TC_BASE_EXTRA="gibt/es/nicht")
+        t0 = time.time()
+        r = c.post("/api/present/rescan")
+        p = c.get("/api/present").json()
+        check(r.status_code == 200 and p["tafs"].get(jb["mark"]) == ["teddybridge/B ohne ID.taf"] and time.time() - t0 < 5,
+              f"fehlender, unlesbarer oder zu langer Ordner: Scan läuft trotzdem durch ({r.status_code} {r.text[:120]}, {time.time() - t0:.1f} s)")
+        j = run(c, [{"id": e2e.E}], subfolder="/".join(["Ein recht langer Ordnername"] * 5))[0]
+        check(j["state"] == "done" and len(j["folder"].encode()) <= 113 and j["mark"] in present(c)["tafs"],
+              f"zu langer Zielordner gekürzt, TAF danach auffindbar ({j['folder']}, {j.get('error')})")
+        shutil.rmtree(os.path.join(lib, "teddybridge/Ein recht langer Ordnername"))
+        os.rmdir(os.path.join(lib, "teddybridge/UNLESBAR"))
+        c = app()
+
         print("Namen ohne Kennzeichen (TAF_ID=0)")
         c = app(TAF_ID="0")
         j = run(c, [{"id": A}])[0]

@@ -400,12 +400,21 @@ class Tc:
 
     def list_tafs(self, rel):
         """Ordner samt Audio-Hash aus dem TAF-Kopf: [{name, dir, hash}], hash = "" ohne gültigen Kopf.
-        Ältere TeddyCloud ohne fileIndexV2: gleiche Liste ohne Hash. None bei HTTP-Fehler."""
+        Ältere TeddyCloud ohne fileIndexV2: gleiche Liste ohne Hash. None bei HTTP-Fehler.
+        Kann TeddyCloud einen Ordner nicht öffnen (fehlt, keine Rechte, Pfad länger als 127 Bytes – den kürzt sie),
+        trennt fileIndexV2 die Verbindung ohne Antwort, während fileIndex eine leere Liste liefert. Daher nur ein
+        Versuch und für diesen Ordner zurück auf fileIndex (ohne Hash), statt den ganzen Scan abzubrechen."""
         if not getattr(self, "_no_v2", False):
-            r = self._request("GET", "/api/fileIndexV2", "fileIndexV2", params={"path": rel, **self.LIB})
-            if r.status_code in (401, 403):
+            try:
+                r = self._request("GET", "/api/fileIndexV2", "fileIndexV2", retry=False, params={"path": rel, **self.LIB})
+            except ApiError as e:
+                log.info("TeddyCloud fileIndexV2 „%s“: %s – lese den Ordner ohne Audio-Hash", rel, e)
+                r = None
+            if r is None:
+                pass
+            elif r.status_code in (401, 403):
                 raise ApiError(t("TeddyCloud: Zugriff verweigert (HTTP {status}, TC_AUTH prüfen)", status=r.status_code))
-            if r.status_code == 404:
+            elif r.status_code == 404:
                 self._no_v2 = True
             elif r.status_code == 200:
                 try:
@@ -420,7 +429,7 @@ class Tc:
     def taf_header(self, rel_dir, name):
         """TAF-Kopf (valid, lengthSeconds, trackSeconds) über fileIndexV2, None wenn nicht verfügbar."""
         try:
-            r = self._request("GET", "/api/fileIndexV2", "fileIndexV2", params={"path": rel_dir, **self.LIB})
+            r = self._request("GET", "/api/fileIndexV2", "fileIndexV2", retry=False, params={"path": rel_dir, **self.LIB})
             if r.status_code != 200:
                 return None
             for f in r.json().get("files", []):

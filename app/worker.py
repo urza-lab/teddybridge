@@ -35,6 +35,25 @@ def clean_name(s, maxlen=120):
     return s or t("Hoerspiel")
 
 
+FOLDER_MAX = 113  # Bytes: TeddyCloud liest bei fileIndex höchstens 127 Bytes Pfad, dazu kommt „/_src_xxxxxxxx“
+
+
+def fit_folder(base, parts):
+    """Zielordner, der in TeddyCloud auflistbar bleibt: hintere Teile kürzen, bis der Pfad passt."""
+    parts = list(parts)
+    while len(join_rel(base, *parts).encode()) > FOLDER_MAX and parts:
+        over = len(join_rel(base, *parts).encode()) - FOLDER_MAX
+        last = parts[-1].encode()
+        if len(last) - over >= 8:
+            parts[-1] = last[:len(last) - over].decode(errors="ignore").rstrip(" .-")
+        else:
+            parts.pop()
+    folder = join_rel(base, *parts)
+    if len(folder.encode()) > FOLDER_MAX:
+        raise ApiError(t("Zielordner zu lang für TeddyCloud (höchstens {n} Bytes)", n=FOLDER_MAX))
+    return folder
+
+
 def clean_folder(path):
     """Relativer Unterordner, ohne '..', ohne leere Teile, nie ein eigener _src_-Ordner."""
     parts = [p.strip() for p in (path or "").replace("\\", "/").split("/")]
@@ -636,7 +655,7 @@ class Queue:
         else:
             title, parts, seq, files = self._prepare_bundle(job) if bundle else self._prepare(job)
         count = len(picked or files)
-        folder = join_rel(base, job["subfolder"]) if job["subfolder"] else join_rel(base, *parts)
+        folder = fit_folder(base, job["subfolder"].split("/") if job["subfolder"] else parts)
         self._set(jid, title=title, folder=folder)
 
         if not files:

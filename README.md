@@ -47,6 +47,8 @@ Since 1.8, teddybridge remembers the audio hash and the tracks of every TAF it c
 
 The database never decides *whether* a file exists; that always comes from TeddyCloud. If you delete a TAF there, the item counts as missing again. If the database is lost, TAFs with a marker are still recognized; those without one are not, so include `/config` in your backups if you use `TAF_ID=0`. An old TeddyCloud that reports no audio hash keeps the markers.
 
+TeddyCloud lists folders only up to a path of 127 bytes (fileIndex). Longer folders are skipped during the scan, and teddybridge shortens its own destination folders to 113 bytes so that its TAFs stay findable.
+
 ### Using it on a phone
 
 Since 1.6 the UI is laid out for phones first, also inside TeddyCloud (web v1 and the new web v2):

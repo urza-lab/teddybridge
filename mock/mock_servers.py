@@ -333,9 +333,12 @@ class TcHandler(Base):
         if u.path == "/api/fileIndexV2":
             if not self._lib(q):
                 return
-            d = self._resolve(q.get("path", ""))
+            d = self._resolve(q.get("path", "").encode()[:127].decode(errors="ignore"))  # wie die echte: Puffer von 128 Bytes
+            if not os.path.isdir(d) or "UNLESBAR" in d:  # wie die echte: Verbindung ohne Antwort getrennt
+                self.close_connection = True
+                return
             files = []
-            for n in sorted(os.listdir(d)) if os.path.isdir(d) else []:
+            for n in sorted(os.listdir(d)):
                 fp = os.path.join(d, n)
                 e = {"name": n, "isDir": os.path.isdir(fp)}
                 if n.endswith(".taf") and os.path.isfile(fp):
@@ -348,8 +351,8 @@ class TcHandler(Base):
         if u.path == "/api/fileIndex":
             if not self._lib(q):
                 return
-            d = self._resolve(q.get("path", ""))
-            if not os.path.isdir(d):  # wie die echte TeddyCloud: 200 mit leerer Liste
+            d = self._resolve(q.get("path", "").encode()[:127].decode(errors="ignore"))  # wie die echte: Puffer von 128 Bytes
+            if not os.path.isdir(d) or "UNLESBAR" in d:  # wie die echte TeddyCloud: 200 mit leerer Liste
                 return self.send(200, {"files": []})
             files = [{"name": "..", "date": 0, "size": 0, "isDirectory": True}]
             for n in sorted(os.listdir(d)):

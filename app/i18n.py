@@ -57,6 +57,7 @@ EN = {
     # --- HTTP/API
     "Anmeldung erforderlich": "Login required",
     "Audiobookshelf ist nicht konfiguriert": "Audiobookshelf is not configured",
+    "Zielordner zu lang für TeddyCloud (höchstens {n} Bytes)": "Destination folder too long for TeddyCloud (at most {n} bytes)",
     "Navidrome ist nicht konfiguriert": "Navidrome is not configured",
     "Dateiquelle ist nicht konfiguriert": "File source is not configured",
     "Sammlung nicht gefunden": "Collection not found",
