@@ -56,6 +56,7 @@ Since 1.6 the UI is laid out for phones first, also inside TeddyCloud (web v1 an
 - A compact header: library picker (source and library), search with a sort button, *All / Series / Collections* and a “**new only**” filter that hides what is already in TeddyCloud. The header slides away while scrolling down.
 - Tap tiles to select them; an empty circle means not selected. Series, collections, search results and folders have “**Select all**” (skips items already in TeddyCloud). More items load while scrolling.
 - With a selection, a bar at the bottom shows the count and total duration. **Next** opens the “To TeddyCloud” sheet: review the list, destination, “as one TAF”, “Assign to a Tonie afterwards”, and under *Advanced* the options for parts and chapters, each with its explanation.
+- Each source remembers its last view (*All*, *Series/Artists*, *Collections/Playlists*).
 - The button next to the sort button switches between tiles and a compact **list** (since 1.8). With a mouse, **Shift+click** selects everything between two items.
 - The sheet remembers your last destination and offers recently used folders; “as one TAF” is remembered too, and the name is suggested from the selection (common series, album or artist).
 - The queue opens from the header button (spinner and number of open jobs); running jobs come first. Tiles show “in progress” while queued and “in TC” when done.
@@ -169,7 +170,7 @@ Every connection can be tested before saving. Saving runs the same checks as a n
 
 **Where the settings are stored.** The Docker image uses `/config/teddybridge.env`, so mount a volume at `/config` (the compose template does). The systemd template uses `/var/lib/teddybridge/teddybridge.env`. Without `TB_CONFIG_FILE`, there is no setup page and missing values abort the start as before.
 
-**Changing settings later.** Click *Settings* in the header. The page looks like the setup, pre-filled with the current values; passwords and tokens left empty keep their saved value. With a login, saving asks for the current teddybridge password. Without a login, the page first asks for a one-time code that a button writes to the log (valid for 10 minutes, usable once). Saving restarts teddybridge, so it is refused while a transfer is running or waiting; afterwards you log in again. Environment variables always take precedence over the file and are shown as fixed. To start over, delete the file and restart.
+**Changing settings later.** Click *Settings* in the header. The page looks like the setup, pre-filled with the current values; passwords and tokens left empty keep their saved value. With a login, saving asks for the current teddybridge password. Without a login, the page first asks for a one-time code that a button writes to the log (valid for 10 minutes, usable once). Saving restarts teddybridge. While a transfer is running or waiting, the page says so and only saves after you confirm “Save and restart anyway”, which aborts the running transfer and discards the queue (since 1.8). Environment variables always take precedence over the file and are shown as fixed. To start over, delete the file and restart.
 
 ### Environment variables
 

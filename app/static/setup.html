@@ -21,6 +21,7 @@ input:focus,select:focus{outline:2px solid var(--acc);outline-offset:-1px}
 input:disabled,select:disabled{opacity:.6}
 button{cursor:pointer}
 button.primary{background:var(--acc);border-color:var(--acc);color:#fff;font-weight:600}
+button.danger{border-color:var(--err);color:var(--err);font-weight:600}
 button:disabled{opacity:.5;cursor:default}
 .row{display:grid;grid-template-columns:1fr 1fr;gap:12px}
 @media (max-width:520px){.row{grid-template-columns:1fr}}
@@ -132,6 +133,7 @@ a{color:var(--acc)}
       <label id="curPassBox" hidden>Aktuelles Passwort von teddybridge (zur Bestätigung)<input id="currentPass" type="password" autocomplete="current-password"></label>
       <p class="hint" id="restartHint" hidden>Speichern startet teddybridge neu.</p>
       <p class="err" id="saveErr" hidden></p>
+      <div class="actions" id="forceBox" hidden><button type="button" id="forceCancel">Abbrechen</button><button type="button" class="danger" id="forceSave">Trotzdem speichern und neu starten</button></div>
       <p class="res ok" id="saveOk" hidden></p>
       <div class="actions"><button class="primary" type="submit" id="save">Speichern und starten</button><span class="hint" id="where"></span></div>
     </div>
@@ -174,7 +176,7 @@ const EN = {
   'Einstellungen':'Settings','← zurück zu teddybridge':'← back to teddybridge',
   'Code ins Log schreiben':'Write code to the log','Code steht jetzt im Log (10 min gültig).':'The code is now in the log (valid for 10 min).',
   'Aktuelles Passwort von teddybridge (zur Bestätigung)':'Current teddybridge password (to confirm)',
-  'Speichern startet teddybridge neu.':'Saving restarts teddybridge.',
+  'Speichern startet teddybridge neu.':'Saving restarts teddybridge.', 'Noch {n} Auftrag/Aufträge in der Warteschlange. Ein Neustart bricht die laufende Übertragung ab und verwirft die wartenden.':'{n} job(s) still in the queue. A restart aborts the running transfer and discards the waiting ones.', 'Abbrechen':'Cancel', 'Trotzdem speichern und neu starten':'Save and restart anyway',
   'Speichern und neu starten':'Save and restart',
 };
 const de = document.documentElement.lang !== 'en';
@@ -262,16 +264,25 @@ for (const b of document.querySelectorAll('[data-test]')) b.onclick = async () =
   b.disabled = false;
 };
 
-$('wizard').onsubmit = async ev => {
-  ev.preventDefault();
+$('wizard').onsubmit = ev => { ev.preventDefault(); doSave(false); };
+$('forceSave').onclick = () => doSave(true);
+$('forceCancel').onclick = () => { $('forceBox').hidden = true; $('saveErr').hidden = true; };
+async function doSave(force) {
   $('saveErr').hidden = true;
   if (!$('useAbs').checked && !$('useNd').checked && !$('usePlex').checked && !$('useFs').checked) {
     $('saveErr').hidden = false; $('saveErr').textContent = T('Bitte mindestens eine Quelle wählen.'); return;
   }
   $('save').disabled = true;
   const body = collect(); if (MODE === 'settings' && AUTH) body.currentPass = $('currentPass').value;
+  if (force) body.force = true;
   const {ok, d} = await api(API + '/save', body);
+  if (!ok && d.busy && !force) {  // Übertragung läuft: nur auf ausdrücklichen Wunsch neu starten
+    $('saveErr').hidden = false;
+    $('saveErr').textContent = T('Noch {n} Auftrag/Aufträge in der Warteschlange. Ein Neustart bricht die laufende Übertragung ab und verwirft die wartenden.', {n: d.busy});
+    $('forceBox').hidden = false; $('save').disabled = false; return;
+  }
   if (!ok) { $('saveErr').hidden = false; $('saveErr').textContent = d.error || T('Fehler'); $('save').disabled = false; return; }
+  $('forceBox').hidden = true;
   $('saveOk').hidden = false; $('saveOk').textContent = T('Gespeichert. teddybridge startet neu …');
   const t0 = Date.now();
   const poll = async () => {
@@ -292,7 +303,7 @@ $('wizard').onsubmit = async ev => {
     setTimeout(poll, 1000);
   };
   setTimeout(poll, 1500);
-};
+}
 
 showWizard();  // schon freigeschaltet (Cookie)? Sonst bleibt der Code-Dialog
 </script>

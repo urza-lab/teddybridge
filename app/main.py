@@ -451,12 +451,15 @@ async def settings_save(request: Request):
             log.warning("Einstellungen: falsches aktuelles Passwort von %s", _client(request))
             await asyncio.sleep(1)
             return JSONResponse({"error": t("Aktuelles Passwort falsch")}, status_code=403)
-    if any(j["state"] not in FINAL for j in QUEUE.snapshot()):
-        return JSONResponse({"error": t("Es läuft noch eine Übertragung – bitte warten, bis die Warteschlange fertig ist")},
-                            status_code=409)
+    busy = [j for j in QUEUE.snapshot() if j["state"] not in FINAL]
+    if busy and payload.get("force") is not True:
+        return JSONResponse({"error": t("Es läuft noch eine Übertragung – bitte warten, bis die Warteschlange fertig ist"),
+                             "busy": len(busy)}, status_code=409)
     with _set_lock:
         status, body = store.save(payload)
     if status == 200:
+        if busy:
+            log.warning("Einstellungen trotz %d offener Aufträge gespeichert – Neustart verwirft die Warteschlange", len(busy))
         setupcore.restart_later()
     return JSONResponse(body, status_code=status)
 

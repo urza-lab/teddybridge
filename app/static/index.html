@@ -98,7 +98,9 @@ h3.sub{margin:22px 0 8px;font-size:15px;color:var(--mut)}
 .grid.rows .tile .badge{position:static;flex:none;order:2}
 .grid.rows .tile .badge.warn{margin:0 0 0 6px;order:3}
 .grid.rows .coll{padding:6px 12px}
-#layout{flex:none;font-size:17px;line-height:1}
+#layout{flex:none;line-height:1}
+.ic{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;vertical-align:-3px;flex:none}
+.opts .ic{opacity:.8}
 
 /* ---------- Leiste unten: erscheint mit Auswahl ---------- */
 #bar{position:fixed;left:0;right:0;bottom:0;z-index:15;padding:8px 12px calc(8px + var(--safe-b));pointer-events:none}
@@ -164,7 +166,7 @@ ol.list li button{min-width:36px;min-height:36px;padding:0}
 .opts li button{width:100%;text-align:left;border:0;border-radius:10px;padding:12px;display:flex;align-items:center;gap:10px;background:none}
 .opts li button.on{background:var(--sel);font-weight:600}
 .opts li button.on::after{content:"✓";margin-left:auto;color:var(--acc)}
-.opts a{display:flex;padding:12px;text-decoration:none;color:inherit;border-radius:10px}
+.opts a{display:flex;align-items:center;gap:10px;padding:12px;text-decoration:none;color:inherit;border-radius:10px}
 .seg2{display:flex;overflow-x:auto;scrollbar-width:none;background:var(--bg);border-radius:12px;padding:3px;gap:3px;margin-bottom:14px}
 .seg2 button{flex:1 0 auto;border:0;background:none;min-height:38px;padding:4px 7px;font-size:14px;border-radius:9px}
 .seg2 button.on{background:var(--card);font-weight:600;box-shadow:0 1px 3px rgba(0,0,0,.15)}
@@ -226,7 +228,7 @@ ol.list li button{min-width:36px;min-height:36px;padding:0}
       <option value="media.duration:0" data-abs>Kürzeste zuerst</option>
       <option value="media.duration:1" data-abs>Längste zuerst</option>
     </select></label>
-    <button id="layout" class="icon" aria-label="Listenansicht" title="Listenansicht">☰</button>
+    <button id="layout" class="icon" aria-label="Listenansicht" title="Listenansicht"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 6h13M8 12h13M8 18h13"/><circle cx="3.5" cy="6" r="1"/><circle cx="3.5" cy="12" r="1"/><circle cx="3.5" cy="18" r="1"/></svg></button>
   </div>
   <div class="seg" role="tablist">
     <button id="tAll" class="on">Alle</button><button id="tSer">Serien</button><button id="tCol">Sammlungen</button>
@@ -273,10 +275,10 @@ ol.list li button{min-width:36px;min-height:36px;padding:0}
   <div class="sh"><h3>teddybridge</h3><small id="ver" class="hint"></small><button class="icon x" aria-label="Schliessen">✕</button></div>
   <div class="sb">
     <ul class="opts">
-      <li id="ownWin" hidden><a target="_blank" rel="noopener" id="ownWinA">↗ In eigenem Fenster öffnen</a></li>
-      <li><button id="savedBtn">♫ Gespeicherte Zusammenstellungen</button></li>
-      <li><button id="rescanBtn">↻ TeddyCloud-Bibliothek neu einlesen</button></li>
-      <li id="settingsLi" hidden><a href="/settings" target="_top">⚙ Einstellungen</a></li>
+      <li id="ownWin" hidden><a target="_blank" rel="noopener" id="ownWinA"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4h6v6"/><path d="M20 4l-9 9"/><path d="M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></svg>In eigenem Fenster öffnen</a></li>
+      <li><button id="savedBtn"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18V5l11-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="17" cy="16" r="3"/></svg>Gespeicherte Zusammenstellungen</button></li>
+      <li><button id="rescanBtn"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.34-5.66"/><path d="M20 4v5h-5"/></svg>TeddyCloud-Bibliothek neu einlesen</button></li>
+      <li id="settingsLi" hidden><a href="/settings" target="_top"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>Einstellungen</a></li>
     </ul>
     <div class="field" id="langWrap" hidden style="margin-top:12px"><label for="langSel">Sprache</label>
       <select id="langSel"><option value="de">Deutsch</option><option value="en">English</option></select></div>
@@ -394,9 +396,9 @@ const EN = {
   'Sprache':'Language', 'Dateien':'Files', 'Bibliothek':'Library', 'Alle':'All', 'Serien':'Series', 'Sammlungen':'Collections',
   'Sortierung':'Sort order', 'Zuletzt hinzugefügt':'Recently added', 'Titel A–Z':'Title A–Z', 'Autor A–Z':'Author A–Z',
   'Kürzeste zuerst':'Shortest first', 'Längste zuerst':'Longest first', 'Suchen…':'Search…', 'Suche':'Search',
-  'Abmelden':'Log out', '⚙ Einstellungen':'⚙ Settings', 'Ablage':'Destination', 'Automatisch':'Automatic', 'Eigener Unterordner':'Custom subfolder',
+  'Abmelden':'Log out', 'Einstellungen':'Settings', 'Ablage':'Destination', 'Automatisch':'Automatic', 'Eigener Unterordner':'Custom subfolder',
   'z. B. Weihnachten':'e.g. Christmas', 'Menü':'Menu', 'Schliessen':'Close', 'nur neue':'new only', 'Weiter':'Next',
-  '↗ In eigenem Fenster öffnen':'↗ Open in its own window', 'Alle auswählen':'Select all', 'Auswahl aufheben':'Deselect all',
+  'In eigenem Fenster öffnen':'Open in its own window', 'Alle auswählen':'Select all', 'Auswahl aufheben':'Deselect all',
   '{n} ausgewählt':'{n} selected', 'Erweitert':'Advanced', 'Übertragen':'Transfer', 'Übertragen ({n})':'Transfer ({n})',
   'Als eine TAF':'As one TAF', 'In Teile à 60 min':'In parts of 60 min', 'Kapitel für lange Dateien':'Chapters for long files',
   'Alle ausgewählten Hörbücher nacheinander in eine einzige TAF, in der Reihenfolge der Liste oben.':'All selected audiobooks one after another in a single TAF, in the order of the list above.',
@@ -404,7 +406,7 @@ const EN = {
   'Nur für Dateien ohne Kapitelmarken (z. B. eine lange MP3): etwa alle so viele Minuten ein Kapitel, geschnitten in einer Sprechpause. Leer = aus.':'Only for files without chapter marks (e.g. one long MP3): a chapter about every this many minutes, cut in a pause. Empty = off.',
   'Pausen suchen …':'finding pauses …', 'Bitte 3–120 min für die Kapitel angeben oder leer lassen.':'Please enter 3–120 min for chapters or leave it empty.',
   'Lange Hörbücher in mehrere TAFs von etwa 60 min aufteilen („Teil 01 von 12“), geschnitten an Datei- bzw. Kapitelgrenzen. Unter ca. 90 min bleibt es eine TAF.':'Split long audiobooks into several TAFs of about 60 min (“Part 01 of 12”), cut at file or chapter boundaries. Below about 90 min it stays one TAF.', 'Name der TAF':'Name of the TAF', 'Auswahl leeren':'Clear selection',
-  '♫ Gespeicherte Zusammenstellungen':'♫ Saved compilations', 'Gespeicherte Zusammenstellungen':'Saved compilations', '↻ TeddyCloud-Bibliothek neu einlesen':'↻ Rescan TeddyCloud library',
+  'Gespeicherte Zusammenstellungen':'Saved compilations', 'TeddyCloud-Bibliothek neu einlesen':'Rescan TeddyCloud library',
   'Kein dauerhafter Speicher (Docker: Volume für /config einhängen): Die Listen gehen beim nächsten Neustart verloren.':'No persistent storage (Docker: mount a volume at /config): these lists are lost on the next restart.',
   'Gespeichert wird nur die Titelliste. Nach dem Ändern entsteht beim Übertragen eine neue TAF; die bisherige bleibt in TeddyCloud, bis du sie dort löschst.':'Only the list of tracks is saved. After a change, transferring creates a new TAF; the previous one stays in TeddyCloud until you delete it there.',
   'Noch keine. Beim Übertragen wird eine Zusammenstellung automatisch gespeichert.':'None yet. Compilations are saved automatically when you transfer them.',
@@ -566,7 +568,8 @@ function selectLib(id){
   st.lib=id; store('lib_'+st.src,id);
   st.sel.clear(); $('#q').value=''; st.q=''; st.path='-';
   renderLibList(); libLabel();
-  showAll();
+  const tb=st.src==='fs'?'all':load('tab_'+st.src);  // zuletzt gewählte Ansicht dieser Quelle
+  if(tb==='sers') showSeries(); else if(tb==='cols') showCols(); else showAll();
 }
 function libObj(){return st.libs.find(l=>l.id===st.lib);}
 
@@ -1198,9 +1201,9 @@ $('#libBtn').onclick=()=>{ renderLibList(); sheet('#libSheet'); };
 for(const b of document.querySelectorAll('#srcTabs button')) b.onclick=()=>{ if(b.dataset.src!==st.src) selectSrc(b.dataset.src); };
 $('#menuBtn').onclick=()=>sheet('#menuSheet');
 $('#qBtn').onclick=()=>{ poll(); sheet('#queueSheet'); };
-$('#tAll').onclick=()=>{$('#q').value='';st.q='';st.path='-';showAll();};
-$('#tSer').onclick=()=>{$('#q').value='';st.q='';showSeries();};
-$('#tCol').onclick=()=>{$('#q').value='';st.q='';showCols();};
+$('#tAll').onclick=()=>{store('tab_'+st.src,'all'); $('#q').value='';st.q='';st.path='-';showAll();};
+$('#tSer').onclick=()=>{store('tab_'+st.src,'sers'); $('#q').value='';st.q='';showSeries();};
+$('#tCol').onclick=()=>{store('tab_'+st.src,'cols'); $('#q').value='';st.q='';showCols();};
 $('#onlyNew').onchange=()=>{ store('tb_only_new',$('#onlyNew').checked?'1':'0'); render(); };
 $('#onlyNew').checked=load('tb_only_new')==='1';
 $('#sort').onchange=e=>{store('sort',e.target.value); $('#q').value=''; st.q=''; showAll();};
@@ -1230,7 +1233,8 @@ $('#rescanBtn').onclick=async()=>{
   $('#menuSheet').close(); msg(T('Lese Bibliothek …'), true);
   try{ const d=await api('/api/present/rescan',{method:'POST'}); await refreshPresent(); msg(T('{n} TAFs gefunden, {k} davon zugeordnet',{n:d.tafs,k:d.known}), true); }catch(e){ msg(e.message); }
 };
-function setLayout(rows){ $('#grid').classList.toggle('rows',rows); const b=$('#layout'), l=T(rows?'Kachelansicht':'Listenansicht'); b.textContent=rows?'▦':'☰'; b.title=l; b.setAttribute('aria-label',l); }
+const ICONS={grid:'<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>', list:'<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 6h13M8 12h13M8 18h13"/><circle cx="3.5" cy="6" r="1"/><circle cx="3.5" cy="12" r="1"/><circle cx="3.5" cy="18" r="1"/></svg>'};
+function setLayout(rows){ $('#grid').classList.toggle('rows',rows); const b=$('#layout'), l=T(rows?'Kachelansicht':'Listenansicht'); b.innerHTML=rows?ICONS.grid:ICONS.list; b.title=l; b.setAttribute('aria-label',l); }
 $('#layout').onclick=()=>{ const r=!$('#grid').classList.contains('rows'); store('tb_layout',r?'rows':'grid'); setLayout(r); };
 setLayout(load('tb_layout')==='rows');
 $('#mixSend').onclick=()=>{
