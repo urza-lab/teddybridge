@@ -561,6 +561,11 @@ ND_ALBUMS = {a["id"]: a for a in [
     _nd_album("M1musikDDDDDDDDDDDDDDD", 2, "Ein Musikalbum", "Band", [("s31", "Lied", 1, 1)]),
 ]}
 ND_SONGS = {s["id"]: s for a in ND_ALBUMS.values() for s in a["song"]}
+# Datei nach dem Scan geändert (z. B. neu getaggt): die Grösse in der Navidrome-Datenbank stimmt nicht mehr
+next(s for s in ND_SONGS.values() if s["title"] == "Hotz CD1-2")["size"] -= 100
+# in keinem Album: Verbindung bricht mitten in der Datei ab bzw. leere Datei
+ND_SONGS["sCut"] = {**ND_SONGS["s21"], "id": "sCut", "title": "CUTOFF"}
+ND_SONGS["sEmpty"] = {**ND_SONGS["s21"], "id": "sEmpty", "title": "Leer", "_data": b""}
 for _a in ND_ALBUMS.values():
     for _s in _a["song"]:
         _s.update(album=_a["name"], artist=_a["artist"], coverArt=_a["coverArt"])
@@ -663,6 +668,14 @@ class NdHandler(Base):
                 return self._fail(70, "Song not found")
             if "DLFAIL" in sng["title"]:
                 return self._fail(0, "download failed (mock)")
+            if "CUTOFF" in sng["title"]:
+                self.send_response(200)
+                self.send_header("Content-Type", "audio/mpeg")
+                self.send_header("Content-Length", str(len(sng["_data"])))
+                self.end_headers()
+                self.wfile.write(sng["_data"][:50])
+                self.close_connection = True
+                return
             return self.send(200, sng["_data"], ctype="audio/mpeg")
         return self._fail(0, f"unknown method {m}")
 

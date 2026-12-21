@@ -228,7 +228,9 @@ class Nd:
 
     def download(self, song_id, dest_path, size=None, tries=4):
         """Originaldatei gestreamt laden. Subsonic meldet Fehler als JSON mit HTTP 200,
-        daher Inhaltstyp prüfen; bei bekannter Grösse auch die Länge."""
+        daher Inhaltstyp prüfen. Ob die Datei vollständig ist, zeigt die Länge der Antwort
+        (Content-Length, prüft httpx). Die Grösse aus der Navidrome-Datenbank taugt dafür nicht:
+        Sie stimmt nicht mehr, sobald die Datei nach dem Scan geändert wurde (Tags)."""
         check_id(song_id)
         for attempt in range(1, tries + 1):
             try:
@@ -248,8 +250,10 @@ class Nd:
                         for chunk in r.iter_bytes(1 << 16):
                             f.write(chunk)
                             got += len(chunk)
+                if not got:
+                    raise ApiError(t("Navidrome Download: leere Datei"))
                 if size and got != size:
-                    raise httpx.ReadError(f"{got} von {size} Bytes")
+                    log.info("Navidrome Download: %d Bytes, in der Datenbank stehen %d (Datei seit dem Scan geändert?)", got, size)
                 return
             except httpx.HTTPError as e:
                 if attempt == tries:

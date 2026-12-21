@@ -281,6 +281,15 @@ def main():
             check(not isinstance(sc, str), f"{label}: startet")
         sc = cfg_err(**dict(nosrc, ND_URL=env["ND_URL"], ND_USER="nduser", ND_PASS=ND_PW))
         check(not sc.abs_enabled and sc.nd_enabled, "ohne ABS: abs_enabled False")
+        print("Navidrome-Download: unvollständig oder leer")
+        from app.clients import ApiError, Nd
+        for sid, want in (("sCut", "ReadError|RemoteProtocolError"), ("sEmpty", "leere Datei|empty file")):
+            try:
+                Nd(sc).download(sid, os.path.join(tmp, "nd.mp3"), 1, tries=1)
+                err = ""
+            except ApiError as e:
+                err = str(e)
+            check(bool(re.search(want, err)), f"{sid}: Fehler gemeldet ({err})")
         # App ohne ABS (nur Navidrome + Dateiquelle): Quellenliste, ABS-Endpunkte 404, ABS-Auftrag 400
         probe = r'''
 import json
@@ -628,7 +637,7 @@ print("RESULT" + json.dumps(out))
         jobs = {j["item_id"]: j for j in wait_jobs(c, 2)}
         hdir = os.path.join(lib, BASE, "Hörspiele", "Otfried Preußler")
         taf = os.path.join(hdir, "Der Räuber Hotzenplotz [nN1hotze].taf")
-        check(jobs[N1]["state"] == "done" and os.path.isfile(taf), f"Album als TAF ({jobs[N1].get('error')})")
+        check(jobs[N1]["state"] == "done" and os.path.isfile(taf), f"Album als TAF, auch mit veralteter Grösse in der Datenbank ({jobs[N1].get('error')})")
         check(os.path.isfile(taf) and taf_lines(taf) == ["Hotz CD1-1", "Hotz CD1-2", "Hotz CD2-1"],
               "Titel nach CD und Titelnummer sortiert")
         check(jobs[N2]["state"] == "error" and "Navidrome Download" in (jobs[N2]["error"] or ""),
