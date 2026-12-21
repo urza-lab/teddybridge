@@ -17,6 +17,7 @@ from .clients import ApiError
 from .fs import shown
 from . import i18n
 from .i18n import t
+from .plex import track_chapters
 from .tracks import Tracks, nd_order as nd_tracks
 
 log = logging.getLogger("teddybridge")
@@ -53,6 +54,8 @@ def id8(item_id, source="abs", kind="album", songs=None):
     Navidrome mit Präfix, das in Hex nie vorkommt: 'n' Album, 'p' Navidrome-Playlist (+ 7 Zeichen
     der ID), 'm' eigene Playlist (+ 7 Zeichen eines Hashes über die Titelfolge).
     Dateiquelle: 's' + Hash über Freigabe und Pfad (siehe fs.Fs.mark)."""
+    if source == "plex":  # nur fortlaufende Nummern: Hash, 'x' Album, 'y' Playlist (beides nie in Hex)
+        return ("y" if kind == "playlist" else "x") + hashlib.sha1(f"plex:{kind}:{item_id}".encode()).hexdigest()[:7]
     if source != "nd":
         return item_id[:8]
     if kind == "songs":
@@ -396,10 +399,10 @@ PARTS_OF = re.compile(r" (?:von|of) (\d{1,2}) \[[^\[\]/]{8}-\d{1,2}\]\.taf$", re
 
 
 class Queue:
-    def __init__(self, cfg, abs_, tc, lib_name, nd=None, nd_folder_name=None, fs=None):
+    def __init__(self, cfg, abs_, tc, lib_name, nd=None, nd_folder_name=None, fs=None, plex=None):
         self.cfg, self.abs, self.tc, self.lib_name = cfg, abs_, tc, lib_name
-        self.nd, self.nd_folder_name, self.fs = nd, nd_folder_name, fs
-        self.tracks = Tracks(abs_, nd, fs)
+        self.nd, self.nd_folder_name, self.fs, self.plex = nd, nd_folder_name, fs, plex
+        self.tracks = Tracks(abs_, nd, fs, plex)
         self.q = queue.Queue()
         self.jobs = {}
         self.batches = {}
@@ -587,6 +590,22 @@ class Queue:
                for s in songs]
         return title, parts, None, out
 
+    def _prepare_plex(self, job):
+        if not self.plex:
+            raise ApiError(t("Plex ist nicht konfiguriert"))
+        if job.get("kind") == "playlist":
+            pl, songs = self.plex.playlist(job["item_id"])
+            title, parts = pl.get("title") or job["title"], ["Playlists"]
+        else:
+            al, songs = self.plex.album(job["item_id"])
+            title = al.get("title") or job["title"]
+            parts = [clean_name(al.get("librarySectionTitle") or "Plex", 80), clean_name(al.get("parentTitle") or t("Sonstige"), 80)]
+        out = [self.tracks.plex_file(s) for s in songs]
+        if len(out) == 1:  # ein m4b-Hörbuch: Kapitelmarken aus Plex
+            chs = sorted(c[:2] for c in track_chapters(self.plex.meta(songs[0]["ratingKey"])))
+            out[0]["chapters"] = [c for c in chs if c[1] - c[0] >= chapters.MIN_CHAPTER]
+        return title, parts, None, out
+
     def _prepare_fs(self, job):
         if not self.fs:
             raise ApiError(t("Dateiquelle ist nicht konfiguriert"))
@@ -601,7 +620,7 @@ class Queue:
         return title, [clean_name(x, 80) for x in parts], None, out
 
     def _prepare(self, job):
-        prepare = {"nd": self._prepare_nd, "fs": self._prepare_fs}.get(job.get("source") or "abs", self._prepare_abs)
+        prepare = {"nd": self._prepare_nd, "plex": self._prepare_plex, "fs": self._prepare_fs}.get(job.get("source") or "abs", self._prepare_abs)
         return prepare(job)
 
     def _prepare_bundle(self, job):

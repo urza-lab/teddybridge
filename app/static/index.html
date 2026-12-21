@@ -149,8 +149,8 @@ ol.list li button{min-width:36px;min-height:36px;padding:0}
 .opts li button.on{background:var(--sel);font-weight:600}
 .opts li button.on::after{content:"✓";margin-left:auto;color:var(--acc)}
 .opts a{display:flex;padding:12px;text-decoration:none;color:inherit;border-radius:10px}
-.seg2{display:flex;background:var(--bg);border-radius:12px;padding:3px;gap:3px;margin-bottom:14px}
-.seg2 button{flex:1;border:0;background:none;min-height:38px;padding:4px;font-size:14px;border-radius:9px}
+.seg2{display:flex;overflow-x:auto;scrollbar-width:none;background:var(--bg);border-radius:12px;padding:3px;gap:3px;margin-bottom:14px}
+.seg2 button{flex:1 0 auto;border:0;background:none;min-height:38px;padding:4px 7px;font-size:14px;border-radius:9px}
 .seg2 button.on{background:var(--card);font-weight:600;box-shadow:0 1px 3px rgba(0,0,0,.15)}
 .err{color:var(--err)} .okc{color:var(--ok)}
 #bigList{padding-left:18px}
@@ -241,7 +241,7 @@ ol.list li button{min-width:36px;min-height:36px;padding:0}
   <div class="grab"></div>
   <div class="sh"><h3>Bibliothek</h3><button class="icon x" aria-label="Schliessen">✕</button></div>
   <div class="sb">
-    <div class="seg2" id="srcTabs" hidden><button data-src="abs">Audiobookshelf</button><button data-src="nd">Navidrome</button><button data-src="fs">Dateien</button></div>
+    <div class="seg2" id="srcTabs" hidden><button data-src="abs">Audiobookshelf</button><button data-src="nd">Navidrome</button><button data-src="plex">Plex</button><button data-src="fs">Dateien</button></div>
     <ul class="opts" id="libList"></ul>
   </div>
 </dialog>
@@ -387,15 +387,15 @@ const EN = {
   'TeddyCloud abgebrochen – warte und versuche neu …':'TeddyCloud aborted – waiting and retrying …',
   'umwandeln …':'encoding …', 'fertig':'done', 'übersprungen (schon vorhanden)':'skipped (already present)', 'Fehler':'Error',
   'Anmeldung erforderlich':'Login required',
-  'Bibliothek/Serie bzw. Autor':'library/series or author', 'Musikordner/Album-Künstler':'music folder/album artist', 'Freigabe/Ordnerpfad':'share/folder path',
+  'Bibliothek/Serie bzw. Autor':'library/series or author', 'Musikordner/Album-Künstler':'music folder/album artist', 'Musikbibliothek/Album-Künstler':'music library/album artist', 'Freigabe/Ordnerpfad':'share/folder path',
   'teddybridge (nur lesen)':'teddybridge (read-only)', 'Künstler':'Artists', 'Playlists':'Playlists', 'Ordner':'Folders',
   'Automatisch: {p}':'Automatic: {p}',
-  'Kein Musikordner gefunden.':'No music folder found.', 'Keine Freigabe konfiguriert.':'No share configured.',
+  'Kein Musikordner gefunden.':'No music folder found.', 'Keine Musikbibliothek gefunden.':'No music library found.', 'Keine Freigabe konfiguriert.':'No share configured.',
   'Keine Hörbuch-Bibliothek gefunden.':'No audiobook library found.',
   'Keine Unterordner und keine Audiodateien.':'No subfolders and no audio files.',
   'Suche: „{q}“':'Search: “{q}”', ' (Ordnernamen)':' (folder names)', 'Titel':'Tracks',
   '{n} Alben':'{n} albums', '{n} Folgen':'{n} episodes', '{n} Hörspiele':'{n} audiobooks',
-  'Keine Playlists in Navidrome. Zusammenstellung: Titel über „Titel“ bei einem Album oder über die Suche hinzufügen.':'No playlists in Navidrome. Compilation: add tracks via “Tracks” on an album or via search.',
+  'Keine Playlists in {src}. Zusammenstellung: Titel über „Titel“ bei einem Album oder über die Suche hinzufügen.':'No playlists in {src}. Compilation: add tracks via “Tracks” on an album or via search.',
   '{n} Unterordner':'{n} subfolders', 'Folge {n}':'Episode {n}', '{n} Dateien':'{n} files',
   'Ordner ▸':'Folder ▸', 'Titel ▸':'Tracks ▸', 'in TC':'in TC', 'in Arbeit':'in progress',
   'Als eine TAF ({n})':'As one TAF ({n})',
@@ -455,9 +455,10 @@ function msg(t, ok){
   toastTimer=setTimeout(()=>{$('#toast').hidden=true;}, ok?3500:7000);
 }
 $('#toast').onclick=()=>msg('');
-const B = () => st.src==='nd' ? '/api/nd' : st.src==='fs' ? '/api/fs' : '/api';
-const AUTO = {abs:'Bibliothek/Serie bzw. Autor', nd:'Musikordner/Album-Künstler', fs:'Freigabe/Ordnerpfad'};
-const SRCNAME = {abs:'Audiobookshelf', nd:'Navidrome', fs:'Dateien'};
+const B = () => st.src==='abs' ? '/api' : '/api/'+st.src;
+const music = () => st.src==='nd'||st.src==='plex';  // Alben, Künstler, Playlists
+const AUTO = {abs:'Bibliothek/Serie bzw. Autor', nd:'Musikordner/Album-Künstler', plex:'Musikbibliothek/Album-Künstler', fs:'Freigabe/Ordnerpfad'};
+const SRCNAME = {abs:'Audiobookshelf', nd:'Navidrome', plex:'Plex', fs:'Dateien'};
 function store(k,v){try{localStorage.setItem(k,v);}catch(e){}}
 function load(k){try{return localStorage.getItem(k);}catch(e){return null;}}
 
@@ -502,7 +503,7 @@ function renderLibList(){
 }
 async function selectSrc(src){
   st.src=src; store('src',src); msg('');
-  const nd=src==='nd', fs=src==='fs';
+  const nd=music(), fs=src==='fs';
   $('#tSer').textContent=T(nd?'Künstler':'Serien'); $('#tCol').textContent=T(nd?'Playlists':'Sammlungen');
   $('#tAll').textContent=T(fs?'Ordner':'Alle'); $('#tSer').hidden=fs; $('#tCol').hidden=fs; $('#sortW').hidden=fs; st.path='-';
   renderMix();
@@ -516,7 +517,7 @@ async function selectSrc(src){
     const saved=load('lib_'+src)||(src==='abs'?load('lib'):null);
     const id=st.libs.some(l=>l.id===saved)?saved:st.libs[0]?.id;
     if(id) selectLib(id);
-    else { renderLibList(); msg(T(nd?'Kein Musikordner gefunden.':fs?'Keine Freigabe konfiguriert.':'Keine Hörbuch-Bibliothek gefunden.')); }
+    else { renderLibList(); msg(T(src==='plex'?'Keine Musikbibliothek gefunden.':nd?'Kein Musikordner gefunden.':fs?'Keine Freigabe konfiguriert.':'Keine Hörbuch-Bibliothek gefunden.')); }
   }catch(e){msg(e.message);}
 }
 function selectLib(id){
@@ -580,22 +581,22 @@ async function showSeries(){
     for(const s of sers){
       const t=el('div','tile');
       t.append(coverEl(s.cover||(s.coverId?`/api/cover/${s.coverId}`:null)));
-      const m=el('div','meta'); m.append(el('div','t',s.name), el('div','s',T(st.src==='nd'?'{n} Alben':'{n} Folgen',{n:s.count}))); t.append(m);
+      const m=el('div','meta'); m.append(el('div','t',s.name), el('div','s',s.count==null?'':T(music()?'{n} Alben':'{n} Folgen',{n:s.count}))); t.append(m);
       t.onclick=()=>openSeries(s.id,s.name); g.append(t);
     }
   }catch(e){msg(e.message);}
 }
 async function openSeries(id,name){
   tab('ser'); st.ser=id; st.serName=name; st.page=0; st.items=[]; clearView();
-  const c=$('#crumb'); c.replaceChildren(); const a=el('a',null,T(st.src==='nd'?'Künstler':'Serien')); a.onclick=showSeries; c.append(a,' › '+name);
+  const c=$('#crumb'); c.replaceChildren(); const a=el('a',null,T(music()?'Künstler':'Serien')); a.onclick=showSeries; c.append(a,' › '+name);
   await loadPage();
 }
 async function showCols(){
   tab('cols'); st.coll=null; $('#crumb').textContent=''; clearView();
   const g=$('#grid');
-  if(st.src==='nd'){
-    try{ st.items=await api('/api/nd/playlists'); st.total=st.items.length; render();
-         if(!st.items.length){ $('#empty').hidden=false; $('#empty').textContent=T('Keine Playlists in Navidrome. Zusammenstellung: Titel über „Titel“ bei einem Album oder über die Suche hinzufügen.'); } }
+  if(music()){
+    try{ st.items=await api(`${B()}/playlists`); st.total=st.items.length; render();
+         if(!st.items.length){ $('#empty').hidden=false; $('#empty').textContent=T('Keine Playlists in {src}. Zusammenstellung: Titel über „Titel“ bei einem Album oder über die Suche hinzufügen.',{src:SRCNAME[st.src]}); } }
     catch(e){msg(e.message);}
     return;
   }
@@ -903,7 +904,7 @@ async function send(){
     if(choice==='skip') items=items.filter(it=>!(it.files>st.max)); else if(choice==='merge') merge=true; else split=true;
     if(!items.length) return sendErr(T('Nichts zu übertragen.'));
   }
-  items=items.map(it=>({id:it.id,title:it.title,source:it.source,kind:it.kind,tracks:it.tracks||[],lib:(it.source==='nd'||it.source==='fs')?String(it.lib):null,split:split&&it.files>st.max,merge:merge&&it.files>st.max,parts_min:parts?60:0}));
+  items=items.map(it=>({id:it.id,title:it.title,source:it.source,kind:it.kind,tracks:it.tracks||[],lib:['nd','plex','fs'].includes(it.source)?String(it.lib):null,split:split&&it.files>st.max,merge:merge&&it.files>st.max,parts_min:parts?60:0}));
   const one=bundle||items.length===1;
   const tonie=one&&st.sendTonie?{ruid:st.sendTonie.ruid,expect:st.sendTonie.expect}:null;
   $('#send').disabled=true;

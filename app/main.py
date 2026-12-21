@@ -22,6 +22,7 @@ from . import __version__, config, i18n, pwhash, setupcore
 from .i18n import t
 from .clients import Abs, ApiError, Nd, Tc, check_id
 from .fs import Fs
+from .plex import KEY as PLEX_KEY, Plex, cover_id, num, track_artist
 from .tracks import Tracks, public
 from .worker import FINAL, MAX_FILES, MARKER, Queue, Reserved, clean_folder, id8, join_rel, scan_paths, series_list, series_seq
 
@@ -58,14 +59,16 @@ def nd_folder_name(fid):
     return _ndf["names"].get(str(fid))
 
 
+PLEX = Plex(CFG) if CFG.plex_enabled else None
 FS = Fs(list(CFG.fs_roots)) if CFG.fs_roots else None
 for _n, _p in CFG.fs_roots:
     if not os.path.isdir(_p):
         log.warning("Dateiquelle „%s“: Ordner nicht vorhanden oder nicht lesbar (nicht eingehängt?)", _n)
 
 QUEUE = Queue(CFG, Abs(CFG) if CFG.abs_enabled else None, Tc(CFG), lib_name,  # eigene Verbindungen für den Worker-Thread
-              nd=Nd(CFG) if CFG.nd_enabled else None, nd_folder_name=nd_folder_name, fs=FS)
-TRACKS = Tracks(ABS, ND, FS)
+              nd=Nd(CFG) if CFG.nd_enabled else None, nd_folder_name=nd_folder_name, fs=FS,
+              plex=Plex(CFG) if CFG.plex_enabled else None)
+TRACKS = Tracks(ABS, ND, FS, PLEX)
 READONLY = os.environ.get("TB_READONLY") == "1"
 if READONLY:
     log.warning("Nur-Lese-Modus aktiv: Übertragungen sind deaktiviert")
@@ -301,7 +304,7 @@ def get_config():
     return {"tcBase": CFG.tc_base, "maxFiles": MAX_FILES, "discord": bool(CFG.discord_webhook), "readonly": READONLY, "auth": CFG.ui_auth,
             "lang": i18n.get(), "langFixed": bool(CFG.ui_lang), "version": __version__,
             "settings": bool(os.environ.get("TB_CONFIG_FILE")),
-            "sources": (["abs"] if ABS else []) + (["nd"] if ND else []) + (["fs"] if FS else [])}
+            "sources": (["abs"] if ABS else []) + (["nd"] if ND else []) + (["plex"] if PLEX else []) + (["fs"] if FS else [])}
 
 
 # ---------- Einstellungen ändern (seit 1.2; gleiche Logik wie die Einrichtung, app/setupcore.py)
@@ -602,6 +605,81 @@ def nd_cover(cover_id: str):
     return Response(hit[1], media_type=hit[2], headers={"Cache-Control": "private, max-age=86400"})
 
 
+# ---------------------------------------------------------------- Plex (nur lesend)
+
+def plex():
+    if not PLEX:
+        raise HTTPException(404, t("Plex ist nicht konfiguriert"))
+    return PLEX
+
+
+def simplify_plex(a, kind="album"):
+    rk, cov = str(a.get("ratingKey") or ""), cover_id(a)
+    pl = kind == "playlist"
+    return {"id": rk, "source": "plex", "kind": kind, "mark": id8(rk, "plex", kind), "title": a.get("title") or "",
+            "author": "" if pl else a.get("parentTitle") or "", "series": "Playlist" if pl else str(a.get("year") or ""),
+            "duration": num(a.get("duration")) / 1000, "files": num(a.get("leafCount")) or None, "hasCover": bool(cov),
+            "cover": f"/api/plex/cover/{cov}" if cov else None, "seq": None}
+
+
+@app.get("/api/plex/libraries")
+def plex_libraries():
+    return plex().libraries()
+
+
+@app.get("/api/plex/libraries/{lib}/items")
+def plex_items(lib: str, page: int = Query(0, ge=0), limit: int = Query(48, ge=1, le=200),
+               sort: str = Query("media.metadata.title"), desc: bool = False):
+    al, total = plex().albums(lib, f"{sort}:{int(desc)}", page * limit, limit)
+    return {"items": [simplify_plex(a) for a in al], "total": total, "page": page, "limit": limit}
+
+
+@app.get("/api/plex/libraries/{lib}/search")
+def plex_search(lib: str, q: str = Query(..., min_length=1, max_length=200)):
+    albums, songs = plex().search(lib, q)
+    return {"items": [simplify_plex(a) for a in albums],
+            "songs": [{"source": "plex", "lib": None, "id": str(s["ratingKey"]), "track": "", "title": s.get("title") or "",
+                       "artist": track_artist(s), "album": s.get("parentTitle") or "", "duration": num(s.get("duration")) / 1000}
+                      for s in songs]}
+
+
+@app.get("/api/plex/playlists")
+def plex_playlists():
+    return sorted((simplify_plex(p, "playlist") for p in plex().playlists()), key=lambda p: p["title"].lower())
+
+
+@app.get("/api/plex/libraries/{lib}/series")
+def plex_artists(lib: str):
+    out = []
+    for a in plex().artists(lib):
+        cov = cover_id(a)
+        out.append({"id": str(a["ratingKey"]), "name": a.get("title") or "", "count": num(a.get("childCount")) or None,
+                    "cover": f"/api/plex/cover/{cov}" if cov else None})
+    return out
+
+
+@app.get("/api/plex/libraries/{lib}/series/{sid}/items")
+def plex_artist_albums(lib: str, sid: str, page: int = Query(0, ge=0), limit: int = Query(200, ge=1, le=500)):
+    al = plex().artist_albums(lib, sid)
+    return {"items": [simplify_plex(a) for a in al[page * limit:(page + 1) * limit]], "total": len(al), "page": page, "limit": limit}
+
+
+_plex_cover_cache = {}
+
+
+@app.get("/api/plex/cover/{cid}")
+def plex_cover(cid: str):
+    hit = _plex_cover_cache.get(cid)
+    if not hit:  # die ID enthält den Stand des Bildes, ein neues Cover hat also eine neue ID
+        hit = plex().cover(cid)
+        if not hit:
+            return Response(status_code=404)
+        if len(_plex_cover_cache) > 500:
+            _plex_cover_cache.clear()
+        _plex_cover_cache[cid] = hit
+    return Response(hit[0], media_type=hit[1], headers={"Cache-Control": "private, max-age=86400"})
+
+
 # ---------------------------------------------------------------- Dateiquelle (NAS per NFS/SMB, nur lesend)
 
 FSID = r"^(-|[A-Za-z0-9_-]{1,1400})$"
@@ -663,13 +741,15 @@ class ReserveRequest(BaseModel):
 
 
 @app.get("/api/tracks")
-def track_list(source: str = Query(..., pattern=r"^(abs|nd|fs)$"), id: str = Query(..., pattern=FSID),
+def track_list(source: str = Query(..., pattern=r"^(abs|nd|plex|fs)$"), id: str = Query(..., pattern=FSID),
                lib: str | None = Query(None, pattern=r"^[A-Za-z0-9_-]{1,64}$"), kind: str = Query("album", pattern=r"^(album|playlist)$")):
     """Einzelne Titel (Dateien bzw. Kapitel einer m4b) eines Hörspiels/Albums/einer Playlist, für Zusammenstellungen."""
     if source == "abs":
         abs_()
     elif source == "nd":
         nd()
+    elif source == "plex":
+        plex()
     else:
         fs()
     if source != "fs":
@@ -679,7 +759,7 @@ def track_list(source: str = Query(..., pattern=r"^(abs|nd|fs)$"), id: str = Que
 
 
 class TrackRef(BaseModel):
-    source: str = Field(pattern=r"^(abs|nd|fs)$")
+    source: str = Field(pattern=r"^(abs|nd|plex|fs)$")
     lib: str | None = Field(None, pattern=r"^[A-Za-z0-9_-]{1,64}$")
     id: str = Field(pattern=FSID)
     track: str = Field("", pattern=r"^[A-Za-z0-9_-]{0,100}$")
@@ -692,7 +772,7 @@ class JobItem(BaseModel):
     split: bool = False
     merge: bool = False  # >99 Dateien: kürzeste Nachbarn zu einer TAF zusammenfügen (statt aufteilen)
     parts_min: int = Field(0, ge=0, le=600)  # >0: in Teile von etwa so vielen Minuten aufteilen (Oberfläche: 60)
-    source: str = Field("abs", pattern=r"^(abs|nd|fs|mix)$")  # mix = Zusammenstellung (kind tracks)
+    source: str = Field("abs", pattern=r"^(abs|nd|plex|fs|mix)$")  # mix = Zusammenstellung (kind tracks)
     lib: str | None = Field(None, pattern=r"^[A-Za-z0-9_-]{1,64}$")
     # songs = eigene Playlist nur aus Navidrome (API bis 1.6); tracks = Zusammenstellung aus beliebigen Quellen
     kind: str = Field("album", pattern=r"^(album|playlist|songs|tracks)$")
@@ -717,10 +797,14 @@ def submit(req: JobRequest):
         raise HTTPException(400, t("Audiobookshelf ist nicht konfiguriert"))
     if "nd" in used and not ND:
         raise HTTPException(400, t("Navidrome ist nicht konfiguriert"))
+    if "plex" in used and not PLEX:
+        raise HTTPException(400, t("Plex ist nicht konfiguriert"))
     if "fs" in used and not FS:
         raise HTTPException(400, t("Dateiquelle ist nicht konfiguriert"))
     for i in req.items:
         if i.source != "fs" and not ID.match(i.id):
+            raise HTTPException(422, t("ungültige ID"))
+        if i.source == "plex" and not PLEX_KEY.match(i.id):
             raise HTTPException(422, t("ungültige ID"))
         if i.source == "fs":
             if not (i.lib or "").isdigit():
@@ -749,12 +833,12 @@ def submit(req: JobRequest):
                         raise HTTPException(422, t("Dateiquelle: Freigabe fehlt"))
                     FS.resolve(x.lib, x.id)
                 else:
-                    if not ID.match(x.id):
+                    if not (PLEX_KEY if x.source == "plex" else ID).match(x.id):
                         raise HTTPException(422, t("ungültige ID"))
                     x.lib = None  # gehört nicht zum Titel: gleiche Titel = gleiches Kennzeichen
             continue
-        if i.kind != "album" and i.source != "nd":
-            raise HTTPException(422, t("Playlists gibt es nur bei Navidrome"))
+        if i.kind != "album" and i.source != "nd" and not (i.kind == "playlist" and i.source == "plex"):
+            raise HTTPException(422, t("Playlists gibt es nur bei Navidrome und Plex"))
         if i.kind == "songs":
             if not i.songs or not all(ID.match(x) for x in i.songs):
                 raise HTTPException(422, t("eigene Playlist: ungültige oder leere Titelliste"))

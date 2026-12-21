@@ -1,6 +1,6 @@
 # teddybridge
 
-A web UI to browse audiobooks, radio plays and music from **Audiobookshelf**, **Navidrome** or a **NAS folder** and transfer them with one click as **TAF files** into the library of **[TeddyCloud](https://github.com/toniebox-reverse-engineering/teddycloud)**. Afterwards you can assign a TAF to one of your existing Tonie figures right in teddybridge, or in TeddyCloud as usual.
+A web UI to browse audiobooks, radio plays and music from **Audiobookshelf**, **Navidrome**, **Plex** or a **NAS folder** and transfer them with one click as **TAF files** into the library of **[TeddyCloud](https://github.com/toniebox-reverse-engineering/teddycloud)**. Afterwards you can assign a TAF to one of your existing Tonie figures right in teddybridge, or in TeddyCloud as usual.
 
 > **Languages:** The user interface is available in **English and German** – it follows the browser language (inside TeddyCloud: TeddyCloud's language, since 1.6) and can be switched in the ⋯ menu, or pinned with `UI_LANG`. Logs are in German.
 
@@ -11,7 +11,7 @@ A web UI to browse audiobooks, radio plays and music from **Audiobookshelf**, **
 | | |
 |---|---|
 | **Purpose** | Get audiobooks/albums from existing media servers into TeddyCloud without copying and converting files by hand. |
-| **Sources** | Audiobookshelf, Navidrome and/or folders in the file system (e.g. a NAS via NFS/SMB) – at least one, any combination. All **read-only**. |
+| **Sources** | Audiobookshelf, Navidrome, Plex and/or folders in the file system (e.g. a NAS via NFS/SMB) – at least one, any combination. All **read-only**. |
 | **Target** | The TeddyCloud library. teddybridge only creates files. It deletes nothing but its own temporary `_src_*` folders – and a TAF that the same run created itself and that is provably incomplete after TeddyCloud aborted (before the automatic retry). The only change to existing settings: on request it assigns one of its own TAFs to an existing Tonie figure, after confirmation (since 1.5). |
 | **Tech** | Python 3.11+, FastAPI/uvicorn, httpx, a single HTML page with vanilla JS and no build step. No database. Optional ffmpeg (m4b chapters, merging formats other than MP3, cutting long files and finding pauses); always included in the Docker image. |
 | **Deployment** | Docker container (prebuilt image `ghcr.io/urza-lab/teddybridge`) or systemd service, both hardened (templates in `deploy/`). First-time setup in the browser (since 1.2) or via environment variables. Meant for a trusted home network, optionally behind an internal reverse proxy with HTTPS. **Do not expose it to the internet.** |
@@ -27,7 +27,7 @@ A web UI to browse audiobooks, radio plays and music from **Audiobookshelf**, **
    3. TeddyCloud encodes them into **one** TAF (`fileEncode`, max. 99 files; with more, files are merged or split, see [More than 99 files](#more-than-99-files)),
    4. check the TAF and delete `_src_` again, also on errors.
    5. If TeddyCloud aborts while encoding (e.g. a restart or a host backup), teddybridge waits up to 45 min for TeddyCloud to respond again and checks the TAF: if it is still growing, it waits; if it is complete, the job is done; if it is incomplete, this half-written TAF of its own is removed and re-encoded from the `_src_` files that are still there (at most 2 retries). A half-written TAF from an earlier run is never deleted, but reported on the next transfer.
-4. **Placement:** automatically `TC_BASE/<library>/<series or author>` (Audiobookshelf), `TC_BASE/<music folder>/<album artist>` or `TC_BASE/Playlists` (Navidrome), `TC_BASE/<share>/<folder path>` (file source), or a subfolder of your choice.
+4. **Placement:** automatically `TC_BASE/<library>/<series or author>` (Audiobookshelf), `TC_BASE/<music folder>/<album artist>` or `TC_BASE/Playlists` (Navidrome; Plex likewise with the music library), `TC_BASE/<share>/<folder path>` (file source), or a subfolder of your choice.
 5. **Progress:** The queue in the browser shows a bar, percentage and estimated remaining time with clock time per job. While downloading, the estimate comes from the current speed; while encoding – TeddyCloud reports no progress – from the growing TAF file (TeddyCloud writes steadily about 0.65 MB per minute of audio, about 17× real time). teddybridge refines both values after every finished job.
 6. **Assign to a Tonie** (since 1.5): see [below](#assign-to-a-tonie).
 7. **Phone-friendly UI** (since 1.6): see [Using it on a phone](#using-it-on-a-phone).
@@ -117,6 +117,19 @@ Each opens the list of figures TeddyCloud knows (picture, name, current assignme
 
 **Reserve while the job is still running** (since 1.5.1): waiting or running jobs have a button “**Reserve Tonie**”. Pick a figure and confirm as above; the job then shows “reserved: …” (change or remove with ×). As soon as the job is finished – or skipped because the TAF already exists – teddybridge assigns the first TAF (part 1 if split) automatically, with the same checks: if the figure's assignment changed in the meantime (e.g. in TeddyCloud), it is **not** overwritten and the queue shows why. The result also appears in the Discord message. A figure can be reserved for only one open job at a time; reservations live in memory like the queue.
 
+### Plex
+
+Browses the **music libraries** of a Plex Media Server: albums, artists, audio playlists and search (albums, artists, single tracks), with covers.
+
+- **Playlists** become one TAF in exactly the order of the playlist; smart playlists work too, with their current content. A playlist that was already transferred counts as present even if it has changed in Plex since – delete the TAF to transfer it again.
+- Albums are transferred in disc/track order to `TC_BASE/<music library>/<album artist>`, playlists to `TC_BASE/Playlists`.
+- Single tracks can be mixed with all other sources in a [compilation](#compilations-from-single-tracks).
+- The **original files** are downloaded from Plex (no transcoding, nothing to copy by hand). An album consisting of one `.m4b` is cut at the chapters Plex knows.
+- teddybridge only sends GET requests. The token goes to `PLEX_URL` as a header, never as part of an address, and is not logged. A Plex token gives access to the whole account, so treat it like a password; the user needs permission to download.
+- Markers are derived from Plex's internal numbers (`x…` albums, `y…` playlists). If you delete and re-create the Plex library, these change and items no longer count as present.
+
+> Plex has only been tested against a simulated server so far, not against a real one. Feedback is welcome.
+
 ### File source (NAS)
 
 `FS_ROOTS` points to folders that are already mounted. A folder with audio files is one audiobook/album; subfolders like `CD1`, `Disc 2` or `Teil 3` belong to it. Title = folder name, cover = `cover.jpg`/`folder.jpg`/… Paths outside the share (also via symlink) are rejected. teddybridge never writes to the share; still, mount it **read-only**.
@@ -130,7 +143,7 @@ Each opens the list of figures TeddyCloud knows (picture, name, current assignme
 Start teddybridge without configuration and open `http://<host>:8085/`. A setup page asks for:
 
 1. the TeddyCloud address, plus user and password if TeddyCloud requires a login
-2. at least one source: Audiobookshelf, Navidrome or folders
+2. at least one source: Audiobookshelf, Navidrome, Plex or folders
 3. the login for teddybridge, or none
 4. optional settings: language, base folder, embedding in TeddyCloud, reverse proxy, Discord
 
@@ -158,6 +171,7 @@ Plus **at least one source**; several can be combined, the UI then shows tabs. A
 |---|---|---|
 | Audiobookshelf | `ABS_URL`, `ABS_TOKEN` | Address, e.g. `http://abs.example:13378`, and API token of a **dedicated** ABS user with read and download permission on the desired libraries |
 | Navidrome | `ND_URL`, `ND_USER`, `ND_PASS` | Address and credentials of a dedicated user **without** admin rights |
+| Plex | `PLEX_URL`, `PLEX_TOKEN` | Address, e.g. `http://plex.example:32400`, and an [X-Plex-Token](https://support.plex.tv/articles/204059436-finding-an-authentication-token-x-plex-token/) (see [Plex](#plex)) |
 | File source | `FS_ROOTS` | `Name=/path`, several separated by `;`, e.g. `Audiobooks=/mnt/nas/audiobooks;Music=/mnt/nas/music` (see [File source](#file-source-nas)) |
 
 ### Login (optional)
@@ -292,10 +306,11 @@ If the browser does not allow the redirect without a click, an “Open teddybrid
 venv/bin/python tests/test_e2e.py     # end-to-end against mock servers
 venv/bin/python tests/test_audio.py   # MP3 merging, m4b chapters, parts and pause detection with real audio files (needs ffmpeg)
 venv/bin/python tests/test_setup.py   # setup and settings page: one-time codes, tests, saving, restart
+venv/bin/python tests/test_plex.py     # Plex source: browsing, playlists, m4b chapters, token handling
 venv/bin/python tests/test_compilation.py  # compilations from single tracks across all sources
 ```
 
-Starts mock servers for Audiobookshelf, Navidrome and TeddyCloud (`mock/`) plus a simulated NAS directory and checks login, browsing, transfer, duplicates, splitting, merging (verified byte by byte, or every chapter decoded and measured), m4b chapters (ABS and file source), parts of about 60 min, chapters cut in pauses, multi-audiobook TAFs, assigning and reserving Tonies (also when queuing; including refusals and that nothing changes then), starting with only one source, both languages, cleanup on errors, path escapes, security headers, and that **no secret appears in the log or UI**. Passwords in tests and mocks are made up.
+Starts mock servers for Audiobookshelf, Navidrome, Plex and TeddyCloud (`mock/`) plus a simulated NAS directory and checks login, browsing, transfer, duplicates, splitting, merging (verified byte by byte, or every chapter decoded and measured), m4b chapters (ABS and file source), parts of about 60 min, chapters cut in pauses, multi-audiobook TAFs, assigning and reserving Tonies (also when queuing; including refusals and that nothing changes then), starting with only one source, both languages, cleanup on errors, path escapes, security headers, and that **no secret appears in the log or UI**. Passwords in tests and mocks are made up.
 
 ## Security
 
