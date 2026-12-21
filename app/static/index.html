@@ -156,6 +156,11 @@ ol.list li button{min-width:36px;min-height:36px;padding:0}
 /* Zusammenstellung: Griff zum Ziehen (Finger und Maus), Pfeiltasten auf dem Griff gehen auch */
 #compList,#waitList{user-select:none;-webkit-user-select:none}
 #compList li{padding-left:4px}
+#compList li.joined{border-top:1px dashed var(--line);background:color-mix(in srgb,var(--acc) 5%,transparent)}
+#compList li.joined .no{color:var(--mut);font-weight:400}
+#compList .join{color:var(--mut);border:0;background:none}
+#compList .join[aria-pressed=true]{color:var(--acc)}
+#compList .join:disabled{visibility:hidden}
 .drag{touch-action:none;cursor:grab;border:0;background:none;color:var(--mut);font-size:18px;min-width:40px;min-height:44px}
 .moving{background:var(--sel);box-shadow:0 0 0 2px var(--acc) inset}
 .moving .drag{cursor:grabbing;color:var(--acc)}
@@ -325,7 +330,7 @@ ol.list li button{min-width:36px;min-height:36px;padding:0}
     <p id="compSum"></p>
     <ol class="list" id="compList"></ol>
     <button id="compAdd">+ Weitere hinzufügen</button>
-    <p class="hint">Am Griff ⠿ ziehen, um die Reihenfolge zu ändern. Entfernen betrifft nur diese Liste, nie die Originaldateien.</p>
+    <p class="hint">Am Griff ⠿ ziehen, um die Reihenfolge zu ändern. Das Kettenglied verbindet einen Titel mit dem davor zu einem Kapitel, auf der Box springt man dann nur zwischen Kapiteln. Entfernen betrifft nur diese Liste, nie die Originaldateien.</p>
     <p id="mixMsg" class="err" hidden></p>
   </div>
   <div class="sf"><button id="mixClear">Leeren</button><button id="mixSave">Speichern</button><button id="mixSend" class="primary">Weiter</button></div>
@@ -415,7 +420,7 @@ const EN = {
   'Wartende abbrechen':'Cancel waiting', 'wird vorbereitet …':'preparing …', 'abgebrochen':'cancelled', 'Lese Bibliothek …':'Reading library …', '{n} TAFs gefunden, {k} davon zugeordnet':'{n} TAFs found, {k} of them recognized',
   'Listenansicht':'List view', 'Kachelansicht':'Grid view', 'teilweise in TC ({n}/{m})':'partially in TC ({n}/{m})', 'teilweise in TC ({n})':'partially in TC ({n})', 'Enthalten in: {t}':'Contained in: {t}',
   'Zusammenstellung':'Compilation', '+ Auswahl':'+ Selection', '♫ Titel auswählen und ordnen …':'♫ Choose and order tracks …',
-  '+ Weitere hinzufügen':'+ Add more', 'Am Griff ⠿ ziehen, um die Reihenfolge zu ändern. Entfernen betrifft nur diese Liste, nie die Originaldateien.':'Drag the handle ⠿ to change the order. Removing only affects this list, never the original files.',
+  '+ Weitere hinzufügen':'+ Add more', 'Am Griff ⠿ ziehen, um die Reihenfolge zu ändern. Das Kettenglied verbindet einen Titel mit dem davor zu einem Kapitel, auf der Box springt man dann nur zwischen Kapiteln. Entfernen betrifft nur diese Liste, nie die Originaldateien.':'Drag the handle ⠿ to change the order. The link icon joins a track with the one before it into one chapter; on the box you then skip between chapters. Removing only affects this list, never the original files.',
   'Alben oder einzelne Titel (Knopf „Titel“) auswählen, dann unten „+ Auswahl“ bzw. „Öffnen“.':'Select albums or single tracks (“Tracks” button), then “+ Selection” or “Open” at the bottom.',
   '{n} Titel hinzugefügt':'{n} tracks added', 'Keine neuen Titel.':'No new tracks.', 'Titel laden …':'Loading tracks …', 'Höchstens {n} Titel.':'At most {n} tracks.',
   'Verschieben: {t}':'Move: {t}', 'Bearbeiten':'Edit', 'ohne bekannte Dauer: {n}':'unknown duration: {n}', '{n} Titel nicht mehr verfügbar (Quelle entfernt)':'{n} tracks no longer available (source removed)',
@@ -444,7 +449,7 @@ const EN = {
   'Ordner ▸':'Folder ▸', 'Titel ▸':'Tracks ▸', 'in TC':'in TC', 'in Arbeit':'in progress',
   'Als eine TAF ({n})':'As one TAF ({n})',
   '‹ zurück':'‹ back', 'alle hinzufügen':'add all', 'Zur Zusammenstellung':'Add to compilation',
-  '{n} Titel':'{n} tracks', 'mehr als {n}':'more than {n}',
+  '{n} Titel':'{n} tracks', '{n} Kapitel':'{n} chapters', 'Mit dem Titel davor zu einem Kapitel verbinden':'Join with the previous track into one chapter', 'mehr als {n}':'more than {n}',
   'Bitte Unterordner angeben.':'Please enter a subfolder.', 'Bitte einen Namen für die TAF angeben.':'Please enter a name for the TAF.',
   'Nichts zu übertragen.':'Nothing to transfer.', '{n} Aufträge in der Warteschlange':'{n} jobs queued', 'In der Warteschlange: {t}':'Queued: {t}',
   '{t} – {n} Dateien → 1 TAF mit {max} Kapiteln oder {p} Teile':'{t} – {n} files → 1 TAF with {max} chapters or {p} parts',
@@ -848,7 +853,8 @@ function restoreComp(){
 }
 function compSummary(){
   const total=st.mix.reduce((a,s)=>a+(s.duration||0),0), unk=st.mix.filter(s=>!s.duration).length;
-  return [T('{n} Titel',{n:st.mix.length}), total?dur(total):'', unk?T('ohne bekannte Dauer: {n}',{n:unk}):''].filter(Boolean).join(' · ');
+  const chs=st.mix.filter((s,i)=>!i||!s.join).length;
+  return [T('{n} Titel',{n:st.mix.length}), chs<st.mix.length?T('{n} Kapitel',{n:chs}):'', total?dur(total):'', unk?T('ohne bekannte Dauer: {n}',{n:unk}):''].filter(Boolean).join(' · ');
 }
 // Ausgewählte Alben/Hörspiele in ihre Titel auflösen und anhängen (in der Reihenfolge der Auswahl)
 async function selToComp(){
@@ -880,8 +886,10 @@ function renderMix(){
   $('#mixInfo').textContent=compSummary();
   $('#compSum').textContent=compSummary()+(st.mix.length>st.max?' · '+T('mehr als {n}',{n:st.max}):'');
   const ol=$('#compList'); ol.replaceChildren(); ol.hidden=!st.mix.length;
+  let chap=0;
   st.mix.forEach((s,i)=>{
-    const li=el('li'); li.dataset.k=tKey(s);
+    const joined=i>0&&!!s.join; if(!joined) chap++;
+    const li=el('li',joined?'joined':null); li.dataset.k=tKey(s);
     const g=el('button','drag','⠿'); g.setAttribute('aria-label',T('Verschieben: {t}',{t:s.title}));
     g.onpointerdown=e=>dragStart(e,li,$('#mixSheet .sb'),()=>{ const by=new Map(st.mix.map(s=>[tKey(s),s])); st.mix=[...ol.children].map(c=>by.get(c.dataset.k)); renderMix(); });
     g.onkeydown=e=>{ const d=e.key==='ArrowUp'?-1:e.key==='ArrowDown'?1:0, j=i+d; if(!d||j<0||j>=st.mix.length) return;
@@ -889,7 +897,12 @@ function renderMix(){
     const n=el('div','n'); n.append(el('div',null,s.title), el('small',null,tSub(s)));
     const x=el('button',null,'✕'); x.setAttribute('aria-label',T('Entfernen')+': '+s.title);
     x.onclick=()=>{ const y=$('#mixSheet .sb').scrollTop; removeMix(s); $('#mixSheet .sb').scrollTop=y; };
-    li.append(g, el('span','no',String(i+1)), n, x); ol.append(li);
+    // Verbinden: dieser Titel kommt ins selbe Kapitel wie der vorherige (ein Kapitel = ein Sprung auf der Box)
+    const jn=el('button','join'); jn.innerHTML='<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7"/><path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/></svg>'; jn.disabled=i===0;
+    jn.setAttribute('aria-pressed',String(joined)); jn.title=T('Mit dem Titel davor zu einem Kapitel verbinden');
+    jn.setAttribute('aria-label',T('Mit dem Titel davor zu einem Kapitel verbinden')+': '+s.title);
+    jn.onclick=()=>{ const y=$('#mixSheet .sb').scrollTop; s.join=!joined; renderMix(); $('#mixSheet .sb').scrollTop=y; };
+    li.append(g, el('span','no',joined?'↳':String(chap)), n, jn, x); ol.append(li);
   });
   $('#mixSend').disabled=$('#mixSave').disabled=!st.mix.length||st.readonly;
   saveComp();
@@ -1013,7 +1026,7 @@ async function send(){
   if(custom&&!subfolder) return sendErr(T('Bitte Unterordner angeben.'), $('#folder'));
   let items=[...st.sel.values()].map(it=>({id:it.id,title:it.title,files:it.files,source:it.source||'abs',lib:it.lib,kind:it.kind||'album'}));
   if(comp) items=[{id:'custom',title:$('#mixName').value.trim(),files:st.mix.length,source:'mix',kind:'tracks',
-    tracks:st.mix.map(({source,lib,id,track,title})=>({source,lib,id,track,title:title.slice(0,500)}))}];
+    tracks:st.mix.map(({source,lib,id,track,title,join},i)=>({source,lib,id,track,title:title.slice(0,500),join:!!(i&&join)}))}];
   const bundle=items.length>=2&&$('#bundle').checked?$('#bundleName').value.trim():null;
   if(items.length>=2&&$('#bundle').checked&&!bundle) return sendErr(T('Bitte einen Namen für die TAF angeben.'), $('#bundleName'));
   const cm=$('#chapMin').value.trim(), chapter_min=cm?Number(cm):0;

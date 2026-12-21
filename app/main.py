@@ -823,6 +823,7 @@ class TrackRef(BaseModel):
     id: str = Field(pattern=FSID)
     track: str = Field("", pattern=r"^[A-Za-z0-9_-]{0,100}$")
     title: str = Field("", max_length=500)  # nur für Meldungen
+    join: bool = False  # mit dem vorherigen Titel zu einem Kapitel verbinden
 
 
 class JobItem(BaseModel):
@@ -886,6 +887,7 @@ def submit(req: JobRequest):
                 raise HTTPException(422, t("Zusammenstellung: Name fehlt"))
             if req.bundle is not None:
                 raise HTTPException(422, t("Zusammenstellung: nicht zusätzlich als Sammel-TAF möglich"))
+            i.tracks[0].join = False
             for x in i.tracks:
                 if x.source == "fs":
                     if not (x.lib or "").isdigit():
@@ -1172,6 +1174,7 @@ def compilation_save(req: Compilation):
     name = req.name.strip()
     if not name:
         raise HTTPException(422, t("Zusammenstellung: Name fehlt"))
+    req.tracks[0].join = False
     for x in req.tracks:
         if x.source != "fs":
             x.lib = None  # wie beim Übertragen: gehört nicht zum Titel

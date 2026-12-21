@@ -175,7 +175,7 @@ def main():
         cid = c.post("/api/compilations", json={"name": "Lieblinge", "tracks": full[:2]}).json()["id"]
         c = app(TAF_ID="0")
         d = c.get("/api/compilations").json()
-        check(d["persistent"] and d["items"][0]["name"] == "Lieblinge" and d["items"][0]["tracks"] == full[:2] and d["items"][0]["present"],
+        check(d["persistent"] and d["items"][0]["name"] == "Lieblinge" and d["items"][0]["tracks"] == [{**x, "join": False} for x in full[:2]] and d["items"][0]["present"],
               "nach Neustart noch da, mit allen Angaben, „in TC“ erkannt")
         check(c.post("/api/compilations", json={"id": cid, "name": "Neu", "tracks": full[::-1]}).json()["id"] == cid
               and len(c.get("/api/compilations").json()["items"]) == 1, "überschreiben statt doppelt")

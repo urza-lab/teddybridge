@@ -79,7 +79,9 @@ def id8(item_id, source="abs", kind="album", songs=None):
 
 def tracks_mark(tracks):
     """Kennzeichen einer Zusammenstellung: 't' (kommt in Hex nie vor) + Hash über die Titelfolge."""
-    key = ";".join(f"{x['source']}:{x.get('lib') or ''}:{x['id']}:{x.get('track') or ''}" for x in tracks)
+    # „+“ = mit dem vorherigen Titel in einem Kapitel; ohne Verbindungen bleibt das Kennzeichen wie vor 1.8
+    key = ";".join(("+" if k and x.get("join") else "") + f"{x['source']}:{x.get('lib') or ''}:{x['id']}:{x.get('track') or ''}"
+                   for k, x in enumerate(tracks))
     return "t" + hashlib.sha1(key.encode()).hexdigest()[:7]
 
 
@@ -237,6 +239,29 @@ def merge_units(pieces, limit=None):
             raise ApiError(t("Zusammenfügen von {fmts} braucht ffmpeg (nicht installiert) – bitte „Aufteilen“ wählen",
                              fmts=", ".join(other)))
     return units
+
+
+def chapter_groups(pieces):
+    """Selbst festgelegte Kapitel einer Zusammenstellung: Stücke mit 'join' kommen ins Kapitel davor.
+    None, wenn nichts verbunden ist."""
+    if not any(p.get("join") for p in pieces):
+        return None
+    units = []
+    for p in pieces:
+        if p.get("join") and units:
+            units[-1].append(p)
+        else:
+            units.append([p])
+    return units
+
+
+def check_mergeable(units):
+    """Ohne ffmpeg lassen sich nur MP3-Dateien zu einem Kapitel zusammenfügen."""
+    if not chapters.available():
+        other = sorted({_ext(p["f"]) or "?" for u in units if len(normalize(u)) > 1 for p in u} - {"mp3"})
+        if other:
+            raise ApiError(t("Zusammenfügen von {fmts} braucht ffmpeg (nicht installiert) – bitte „Aufteilen“ wählen",
+                             fmts=", ".join(other)))
 
 
 def merge_plan(files):
@@ -628,6 +653,8 @@ class Queue:
         found = self.tracks.resolve(job["tracks"])
         job["content"] = {tr["ref"]: tr.get("total") for tr in found}
         pieces = [dict(tr["piece"]) for tr in found]
+        for k, (p, r) in enumerate(zip(pieces, job["tracks"])):
+            p["join"] = bool(k and r.get("join"))
         files = list({id(p["f"]): p["f"] for p in pieces}.values())
         return job["title"], [t("Sammlungen")], None, files, pieces
 
@@ -697,6 +724,8 @@ class Queue:
                 chunks = None
                 split_note = t("nicht aufgeteilt (kürzer als ca. {m} min)", m=round(job["parts_min"] * 1.5)) \
                     if audio_secs(pieces) < job["parts_min"] * 90 else t("nicht aufteilbar (eine Datei ohne Kapitel)")
+        elif chapter_groups(pieces) and len(chapter_groups(pieces)) <= MAX_FILES:
+            pass  # Zusammenstellung mit eigenen Kapiteln: bleibt eine TAF
         elif len(pieces) > MAX_FILES and job["split"] and not bundle:
             chunks = split_parts(pieces)
         # Plan: [(TAF-Name, [Kapitel])], ein Kapitel = Liste von Stücken (ganze Dateien oder Kapitelbereiche)
@@ -720,7 +749,12 @@ class Queue:
                 log.info("Auftrag %s: [%s] als Teile schon vorhanden", jid, short)
                 self._set(jid, state="skipped", finished=time.time(), tafs=idx.paths(short))
                 return
-            units = merge_units(pieces) if len(pieces) > MAX_FILES else [[p] for p in pieces]
+            groups = None if by_time else chapter_groups(pieces)
+            if groups and len(groups) <= MAX_FILES:
+                units = groups
+                check_mergeable(units)
+            else:
+                units = merge_units(pieces) if len(pieces) > MAX_FILES else [[p] for p in pieces]
             names = self._names(idx, folder, short, {0: lambda s: f"{clean} [{s}].taf" if s else f"{clean}.taf"})
             plan = [(names[0], units)]
         partno = {name: k for k, name in names.items()}
