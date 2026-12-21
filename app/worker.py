@@ -425,7 +425,7 @@ class Queue:
             for it in items:
                 jid = next(self.ids)
                 self.jobs[jid] = {
-                    "id": jid, "batch": bid, "item_id": it["id"], "title": it.get("title") or it["id"],
+                    "id": jid, "batch": bid, "item_id": it["id"], "title": it.get("title") or it["id"], "artist": it.get("artist") or "",
                     "source": it.get("source") or "abs", "lib": it.get("lib"),
                     "kind": it.get("kind") or "album", "songs": list(it.get("songs") or []),
                     "items": it.get("items") or [], "tracks": it.get("tracks") or [],

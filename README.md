@@ -124,13 +124,21 @@ Three places offer this:
 
 Each opens the list of figures TeddyCloud knows (picture, name, current assignment, searchable). After picking a figure, a confirmation shows what it plays now and what it will play; only then is it changed.
 
-- Same API calls as TeddyCloud's own web UI: `POST /content/json/set/<ruid>` with `source=lib://<path>`, plus `nocloud=true` (if not set yet) and `live=false` (if it was on). Nothing else is touched (name, model, hide, claimed …).
+- Same API calls as TeddyCloud's own web UI: `POST /content/json/set/<ruid>` with `source=lib://<path>`, plus `nocloud=true` (if not set yet) and `live=false` (if it was on). Nothing else is touched (name, model, hide, claimed …), unless you tick “Custom model” (see below).
 - Only **existing** figures (no new tags, no system tags) and only TAFs below teddybridge's own base folder(s) that actually exist.
 - The previous assignment is shown afterwards and logged (`Tonie … assigned: source '…' -> '…'`), so it can be restored in TeddyCloud.
 - If the assignment changed in the meantime (e.g. in TeddyCloud), teddybridge refuses and asks to select again. After saving, it reads the figure back and reports an error if TeddyCloud did not take the new source.
 - TeddyCloud stores at most 255 bytes for the source; longer paths are refused instead of being cut off silently.
 - Figures are read from the default content folder (no per-box overlay). The box picks up the new content the next time the figure is placed.
 - Disabled in read-only mode.
+
+**Custom model** (since 1.8, needs a TeddyCloud that can edit custom models, i.e. has `/api/toniesCustomJsonUpsert`; otherwise teddybridge says so): the confirmation step can also give the figure its own name and picture, as TeddyCloud's own “custom tonies” do. Without the tick, the figure keeps its model, e.g. the look of a physical Tonie with new audio.
+- Series and episode are suggested from the item (e.g. *Deine Geschwister* – *Das Grüne von Fünf*), the model ID from the series (`deine-geschwister`). Everything can be edited.
+- The picture is chosen from TeddyCloud's `www/custom_img`, including subfolders.
+- If the model ID already exists, you choose: use the existing model unchanged, or create a new one (`deine-geschwister-2`).
+- “Link this TAF to the model” (on by default) adds the TAF's audio ID and hash to the model, so TeddyCloud recognizes this TAF as content of that model. A TAF can belong to only one model; teddybridge says which one if it already does.
+- Written with `POST /api/toniesCustomJsonUpsert` (TeddyCloud keeps a backup of `tonies.custom.json`), then `tonie_model=<id>` for the figure. If anything fails, the figure is not changed. Existing models are never changed, only a linked TAF is added.
+- Works the same when reserving a Tonie for a job.
 
 **Reserve while the job is still running** (since 1.5.1): waiting or running jobs have a button “**Reserve Tonie**”. Pick a figure and confirm as above; the job then shows “reserved: …” (change or remove with ×). As soon as the job is finished – or skipped because the TAF already exists – teddybridge assigns the first TAF (part 1 if split) automatically, with the same checks: if the figure's assignment changed in the meantime (e.g. in TeddyCloud), it is **not** overwritten and the queue shows why. The result also appears in the Discord message. A figure can be reserved for only one open job at a time; reservations live in memory like the queue.
 
@@ -328,6 +336,7 @@ venv/bin/python tests/test_setup.py   # setup and settings page: one-time codes,
 venv/bin/python tests/test_plex.py     # Plex source: browsing, playlists, m4b chapters, token handling
 venv/bin/python tests/test_compilation.py  # compilations from single tracks across all sources
 venv/bin/python tests/test_library.py  # database: recognition by audio hash, names without marker, queue, saved compilations, logins
+venv/bin/python tests/test_models.py  # custom models when assigning a Tonie, pictures from custom_img
 ```
 
 Starts mock servers for Audiobookshelf, Navidrome, Plex and TeddyCloud (`mock/`) plus a simulated NAS directory and checks login, browsing, transfer, duplicates, splitting, merging (verified byte by byte, or every chapter decoded and measured), m4b chapters (ABS and file source), parts of about 60 min, chapters cut in pauses, multi-audiobook TAFs, assigning and reserving Tonies (also when queuing; including refusals and that nothing changes then), starting with only one source, both languages, cleanup on errors, path escapes, security headers, and that **no secret appears in the log or UI**. Passwords in tests and mocks are made up.

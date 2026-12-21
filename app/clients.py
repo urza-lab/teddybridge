@@ -581,6 +581,43 @@ class Tc:
         self._post(f"/content/json/set/{ruid}", "Tonie zuweisen", params={}, content=body,
                    headers={"Content-Type": "application/x-www-form-urlencoded"})
 
+    # ---------- Eigene Modelle (tonies.custom.json, seit TeddyCloud 2026; Bilder unter www/custom_img)
+
+    def custom_models(self):
+        """Einträge aus tonies.custom.json -> Liste, None wenn diese TeddyCloud die Schnittstelle nicht kennt."""
+        r = self._request("GET", "/api/toniesCustomJson", "toniesCustomJson", params={})
+        if r.status_code == 404:
+            return None
+        if r.status_code != 200:
+            raise _err("TeddyCloud", "toniesCustomJson", r)
+        try:
+            data = r.json()
+        except ValueError:
+            raise ApiError(t("TeddyCloud toniesCustomJson: unerwartete Antwort")) from None
+        return [x for x in data if isinstance(x, dict)] if isinstance(data, list) else []
+
+    def upsert_model(self, entry):
+        """Ein Modell anlegen oder ganz ersetzen (gleiche Modell-ID). TeddyCloud prüft und sichert die Datei vorher."""
+        r = self._request("POST", "/api/toniesCustomJsonUpsert", "toniesCustomJsonUpsert", retry=False, params={},
+                          json=entry)
+        if r.status_code != 200:
+            raise ApiError(t("TeddyCloud hat das Modell nicht gespeichert: {msg}", msg=(r.text or str(r.status_code))[:200]))
+
+    def custom_img(self, rel):
+        """Ordner unter www/custom_img: [{name, isDir}], None bei Fehler."""
+        try:
+            r = self._request("GET", "/api/fileIndexV2", "fileIndexV2", retry=False,
+                              params={"path": rel, "special": "custom_img"})
+        except ApiError:
+            return None
+        if r.status_code != 200:
+            return None
+        try:
+            return [{"name": f["name"], "isDir": bool(f.get("isDir"))} for f in r.json().get("files", [])
+                    if isinstance(f, dict) and f.get("name") not in (None, ".", "..")]
+        except (ValueError, KeyError, AttributeError):
+            return None
+
     def raw_get(self, path, what):
         """GET auf TeddyCloud ohne Bibliotheks-Parameter (z. B. Tonie-Bilder) -> httpx.Response"""
         return self._request("GET", path, what, params={}, retry=False)
