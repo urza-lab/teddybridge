@@ -22,6 +22,7 @@ from . import __version__, config, i18n, pwhash, setupcore
 from .i18n import t
 from .clients import Abs, ApiError, Nd, Tc, check_id
 from .fs import Fs
+from .tracks import Tracks, public
 from .worker import FINAL, MAX_FILES, MARKER, Queue, Reserved, clean_folder, id8, join_rel, scan_paths, series_list, series_seq
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
@@ -64,6 +65,7 @@ for _n, _p in CFG.fs_roots:
 
 QUEUE = Queue(CFG, Abs(CFG) if CFG.abs_enabled else None, Tc(CFG), lib_name,  # eigene Verbindungen für den Worker-Thread
               nd=Nd(CFG) if CFG.nd_enabled else None, nd_folder_name=nd_folder_name, fs=FS)
+TRACKS = Tracks(ABS, ND, FS)
 READONLY = os.environ.get("TB_READONLY") == "1"
 if READONLY:
     log.warning("Nur-Lese-Modus aktiv: Übertragungen sind deaktiviert")
@@ -532,7 +534,7 @@ def nd_items(lib: str, page: int = Query(0, ge=0), limit: int = Query(48, ge=1, 
 
 def simplify_song(s):
     cov = s.get("coverArt")
-    return {"id": s.get("id"), "title": s.get("title") or "", "artist": s.get("artist") or "",
+    return {"source": "nd", "lib": None, "id": s.get("id"), "track": "", "title": s.get("title") or "", "artist": s.get("artist") or "",
             "album": s.get("album") or "", "duration": s.get("duration") or 0,
             "cover": f"/api/nd/cover/{cov}" if cov else None}
 
@@ -660,15 +662,41 @@ class ReserveRequest(BaseModel):
     expect: str = Field("", max_length=2000)
 
 
+@app.get("/api/tracks")
+def track_list(source: str = Query(..., pattern=r"^(abs|nd|fs)$"), id: str = Query(..., pattern=FSID),
+               lib: str | None = Query(None, pattern=r"^[A-Za-z0-9_-]{1,64}$"), kind: str = Query("album", pattern=r"^(album|playlist)$")):
+    """Einzelne Titel (Dateien bzw. Kapitel einer m4b) eines Hörspiels/Albums/einer Playlist, für Zusammenstellungen."""
+    if source == "abs":
+        abs_()
+    elif source == "nd":
+        nd()
+    else:
+        fs()
+    if source != "fs":
+        check_id(id)
+    name, trs = TRACKS.listing(source, lib, id, kind)
+    return {"id": id, "name": name, "tracks": [public(x) for x in trs]}
+
+
+class TrackRef(BaseModel):
+    source: str = Field(pattern=r"^(abs|nd|fs)$")
+    lib: str | None = Field(None, pattern=r"^[A-Za-z0-9_-]{1,64}$")
+    id: str = Field(pattern=FSID)
+    track: str = Field("", pattern=r"^[A-Za-z0-9_-]{0,100}$")
+    title: str = Field("", max_length=500)  # nur für Meldungen
+
+
 class JobItem(BaseModel):
     id: str = Field(pattern=FSID)  # Dateiquelle: base64url des relativen Pfads, sonst max. 64 Zeichen (unten geprüft)
     title: str = Field("", max_length=500)
     split: bool = False
     merge: bool = False  # >99 Dateien: kürzeste Nachbarn zu einer TAF zusammenfügen (statt aufteilen)
     parts_min: int = Field(0, ge=0, le=600)  # >0: in Teile von etwa so vielen Minuten aufteilen (Oberfläche: 60)
-    source: str = Field("abs", pattern=r"^(abs|nd|fs)$")
+    source: str = Field("abs", pattern=r"^(abs|nd|fs|mix)$")  # mix = Zusammenstellung (kind tracks)
     lib: str | None = Field(None, pattern=r"^[A-Za-z0-9_-]{1,64}$")
-    kind: str = Field("album", pattern=r"^(album|playlist|songs)$")  # songs = eigene Playlist (nur Navidrome)
+    # songs = eigene Playlist nur aus Navidrome (API bis 1.6); tracks = Zusammenstellung aus beliebigen Quellen
+    kind: str = Field("album", pattern=r"^(album|playlist|songs|tracks)$")
+    tracks: list[TrackRef] = Field(default_factory=list, max_length=500)
     songs: list[str] = Field(default_factory=list, max_length=500)
 
 
@@ -684,11 +712,12 @@ class JobRequest(BaseModel):
 def submit(req: JobRequest):
     if READONLY:
         raise HTTPException(403, t("Nur-Lese-Modus: Übertragen ist deaktiviert"))
-    if any(i.source == "abs" for i in req.items) and not ABS:
+    used = {i.source for i in req.items} | {x.source for i in req.items for x in i.tracks}
+    if "abs" in used and not ABS:
         raise HTTPException(400, t("Audiobookshelf ist nicht konfiguriert"))
-    if any(i.source == "nd" for i in req.items) and not ND:
+    if "nd" in used and not ND:
         raise HTTPException(400, t("Navidrome ist nicht konfiguriert"))
-    if any(i.source == "fs" for i in req.items) and not FS:
+    if "fs" in used and not FS:
         raise HTTPException(400, t("Dateiquelle ist nicht konfiguriert"))
     for i in req.items:
         if i.source != "fs" and not ID.match(i.id):
@@ -705,6 +734,25 @@ def submit(req: JobRequest):
             raise HTTPException(422, t("eine Sammel-TAF kann nicht nach Dauer aufgeteilt werden"))
         if 0 < i.parts_min < 10:
             raise HTTPException(422, t("Teile nach Dauer: mindestens 10 min"))
+        if (i.kind == "tracks") != (i.source == "mix") or (i.tracks and i.kind != "tracks"):
+            raise HTTPException(422, t("Zusammenstellung: ungültige Angaben"))
+        if i.kind == "tracks":
+            if not i.tracks:
+                raise HTTPException(422, t("Zusammenstellung: keine Titel ausgewählt"))
+            if not i.title.strip():
+                raise HTTPException(422, t("Zusammenstellung: Name fehlt"))
+            if req.bundle is not None:
+                raise HTTPException(422, t("Zusammenstellung: nicht zusätzlich als Sammel-TAF möglich"))
+            for x in i.tracks:
+                if x.source == "fs":
+                    if not (x.lib or "").isdigit():
+                        raise HTTPException(422, t("Dateiquelle: Freigabe fehlt"))
+                    FS.resolve(x.lib, x.id)
+                else:
+                    if not ID.match(x.id):
+                        raise HTTPException(422, t("ungültige ID"))
+                    x.lib = None  # gehört nicht zum Titel: gleiche Titel = gleiches Kennzeichen
+            continue
         if i.kind != "album" and i.source != "nd":
             raise HTTPException(422, t("Playlists gibt es nur bei Navidrome"))
         if i.kind == "songs":

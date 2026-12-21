@@ -85,6 +85,18 @@ A long file without chapter marks (e.g. a 10-hour MP3) normally becomes a TAF wi
 
 With two or more selected items you can choose “**as one TAF**” with a name of your choice. All items – even from different sources (ABS, Navidrome, file source) – end up in one TAF **in the order you selected them** (the tiles then show 1, 2, 3 …; reorder with ↑↓ in the sheet); each audiobook keeps its chapters. If together they exceed 99 chapters, they are merged automatically, but across the boundary between two audiobooks only if there is no other way. Placement: `TC_BASE/Collections` (German UI: `Sammlungen`) or your own subfolder. Marker `k` + hash over the selection: the same selection in the same order is skipped, even under a different name.
 
+### Compilations from single tracks
+
+Build your own TAF from single tracks of any albums and sources, in any order (replaces the former “custom playlist”, which only worked with Navidrome):
+
+- **From a selection:** select one or more albums, tap **Next** and then “**Choose and order tracks …**”. The sheet lists all tracks with title, artist, album and duration. If you just want the whole album, ignore the button and transfer as before.
+- **Single tracks:** the **Tracks** button on every tile lists its tracks; **+** adds one, “add all” adds all. Navidrome's search also finds single tracks.
+- **Add more** closes the sheet so that you can keep browsing, also in another source. While a compilation is open, a bar at the bottom shows its number of tracks and total duration; “**+ Selection**” appends the selected albums.
+- **Order:** drag the handle ⠿ (finger or mouse; the list scrolls along), or focus it and use the arrow keys. ✕ removes a track from the list, never the original file.
+- **Next** leads to the usual sheet with destination, “Assign to a Tonie afterwards”, parts of 60 min and chapters.
+
+Each track becomes one chapter. A single file with chapter marks (m4b) is listed by chapter, so you can pick single chapters (needs ffmpeg). Above 99 tracks the UI asks whether to merge or split, at most 500 tracks. Durations and tags of the file source are read with ffprobe; without it, only file names are shown. The compilation is remembered in the browser until it is sent or cleared. Placement: `TC_BASE/Collections` (German UI: `Sammlungen`) or your own subfolder. Marker `t` + hash over the tracks: the same tracks in the same order are skipped, even under a different name.
+
 ### Assign to a Tonie
 
 Three places offer this:
@@ -280,6 +292,7 @@ If the browser does not allow the redirect without a click, an “Open teddybrid
 venv/bin/python tests/test_e2e.py     # end-to-end against mock servers
 venv/bin/python tests/test_audio.py   # MP3 merging, m4b chapters, parts and pause detection with real audio files (needs ffmpeg)
 venv/bin/python tests/test_setup.py   # setup and settings page: one-time codes, tests, saving, restart
+venv/bin/python tests/test_compilation.py  # compilations from single tracks across all sources
 ```
 
 Starts mock servers for Audiobookshelf, Navidrome and TeddyCloud (`mock/`) plus a simulated NAS directory and checks login, browsing, transfer, duplicates, splitting, merging (verified byte by byte, or every chapter decoded and measured), m4b chapters (ABS and file source), parts of about 60 min, chapters cut in pauses, multi-audiobook TAFs, assigning and reserving Tonies (also when queuing; including refusals and that nothing changes then), starting with only one source, both languages, cleanup on errors, path escapes, security headers, and that **no secret appears in the log or UI**. Passwords in tests and mocks are made up.

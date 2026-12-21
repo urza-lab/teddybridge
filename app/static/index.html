@@ -135,6 +135,15 @@ ol.list li .n div{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 ol.list li .n small{color:var(--mut)}
 ol.list li .no{color:var(--acc);font-weight:700;width:1.6em;flex:none}
 ol.list li button{min-width:36px;min-height:36px;padding:0}
+/* Zusammenstellung: Griff zum Ziehen (Finger und Maus), Pfeiltasten auf dem Griff gehen auch */
+#compList{user-select:none;-webkit-user-select:none}
+#compList li{padding-left:4px}
+#compList .drag{touch-action:none;cursor:grab;border:0;background:none;color:var(--mut);font-size:18px;min-width:40px;min-height:44px}
+#compList li.moving{background:var(--sel);box-shadow:0 0 0 2px var(--acc) inset}
+#compList li.moving .drag{cursor:grabbing;color:var(--acc)}
+#compSum{font-weight:600;margin:0 0 8px}
+#compAdd{width:100%;margin-bottom:6px}
+#editTracks{width:100%;margin:0 0 16px}
 .opts{list-style:none;margin:0;padding:0}
 .opts li button{width:100%;text-align:left;border:0;border-radius:10px;padding:12px;display:flex;align-items:center;gap:10px;background:none}
 .opts li button.on{background:var(--sel);font-weight:600}
@@ -215,7 +224,8 @@ ol.list li button{min-width:36px;min-height:36px;padding:0}
 
 <div id="bar">
   <div id="mixBar" hidden>
-    <div class="info"><b>Eigene Playlist</b><small id="mixInfo"></small></div>
+    <div class="info"><b>Zusammenstellung</b><small id="mixInfo"></small></div>
+    <button id="mixSel" hidden>+ Auswahl</button>
     <button id="mixOpen">Öffnen</button>
   </div>
   <div id="selBar" hidden>
@@ -257,6 +267,7 @@ ol.list li button{min-width:36px;min-height:36px;padding:0}
   <div class="sh"><h3 id="sendTitle">Nach TeddyCloud</h3><button class="icon x" aria-label="Schliessen">✕</button></div>
   <div class="sb">
     <ol class="list" id="selList"></ol>
+    <button id="editTracks">♫ Titel auswählen und ordnen …</button>
     <div class="field"><label for="mode">Ablage</label>
       <select id="mode"><option value="auto">Automatisch</option><option value="custom">Eigener Unterordner</option></select>
       <p class="hint" id="autoHint"></p>
@@ -280,16 +291,19 @@ ol.list li button{min-width:36px;min-height:36px;padding:0}
   <div class="sf"><button class="x">Abbrechen</button><button id="send" class="primary">Übertragen</button></div>
 </dialog>
 
-<!-- Eigene Playlist (Navidrome) -->
+<!-- Zusammenstellung: einzelne Titel aus beliebigen Alben und Quellen, frei geordnet, eine TAF -->
 <dialog id="mixSheet">
   <div class="grab"></div>
-  <div class="sh"><h3>Eigene Playlist</h3><button class="icon x" aria-label="Schliessen">✕</button></div>
+  <div class="sh"><h3>Zusammenstellung</h3><button class="icon x" aria-label="Schliessen">✕</button></div>
   <div class="sb">
-    <div class="field"><label for="mixName">Name der Playlist</label><input id="mixName" maxlength="120"></div>
-    <ol class="list" id="mixList"></ol>
+    <div class="field"><label for="mixName">Name der TAF</label><input id="mixName" maxlength="120"></div>
+    <p id="compSum"></p>
+    <ol class="list" id="compList"></ol>
+    <button id="compAdd">+ Weitere hinzufügen</button>
+    <p class="hint">Am Griff ⠿ ziehen, um die Reihenfolge zu ändern. Entfernen betrifft nur diese Liste, nie die Originaldateien.</p>
     <p id="mixMsg" class="err" hidden></p>
   </div>
-  <div class="sf"><button id="mixClear">Leeren</button><button id="mixSend" class="primary">Als eine TAF nach TeddyCloud</button></div>
+  <div class="sf"><button id="mixClear">Leeren</button><button id="mixSend" class="primary">Weiter</button></div>
 </dialog>
 
 <!-- Warteschlange -->
@@ -356,7 +370,11 @@ const EN = {
   'Nur für Dateien ohne Kapitelmarken (z. B. eine lange MP3): etwa alle so viele Minuten ein Kapitel, geschnitten in einer Sprechpause. Leer = aus.':'Only for files without chapter marks (e.g. one long MP3): a chapter about every this many minutes, cut in a pause. Empty = off.',
   'Pausen suchen …':'finding pauses …', 'Bitte 3–120 min für die Kapitel angeben oder leer lassen.':'Please enter 3–120 min for chapters or leave it empty.',
   'Lange Hörbücher in mehrere TAFs von etwa 60 min aufteilen („Teil 01 von 12“), geschnitten an Datei- bzw. Kapitelgrenzen. Unter ca. 90 min bleibt es eine TAF.':'Split long audiobooks into several TAFs of about 60 min (“Part 01 of 12”), cut at file or chapter boundaries. Below about 90 min it stays one TAF.', 'Name der TAF':'Name of the TAF', 'Auswahl leeren':'Clear selection',
-  'Eigene Playlist':'Custom playlist', 'Name der Playlist':'Playlist name', 'Als eine TAF nach TeddyCloud':'To TeddyCloud as one TAF',
+  'Zusammenstellung':'Compilation', '+ Auswahl':'+ Selection', '♫ Titel auswählen und ordnen …':'♫ Choose and order tracks …',
+  '+ Weitere hinzufügen':'+ Add more', 'Am Griff ⠿ ziehen, um die Reihenfolge zu ändern. Entfernen betrifft nur diese Liste, nie die Originaldateien.':'Drag the handle ⠿ to change the order. Removing only affects this list, never the original files.',
+  'Alben oder einzelne Titel (Knopf „Titel“) auswählen, dann unten „+ Auswahl“ bzw. „Öffnen“.':'Select albums or single tracks (“Tracks” button), then “+ Selection” or “Open” at the bottom.',
+  '{n} Titel hinzugefügt':'{n} tracks added', 'Keine neuen Titel.':'No new tracks.', 'Titel laden …':'Loading tracks …', 'Höchstens {n} Titel.':'At most {n} tracks.',
+  'Verschieben: {t}':'Move: {t}', 'Bearbeiten':'Edit', 'ohne bekannte Dauer: {n}':'unknown duration: {n}', '{n} Titel nicht mehr verfügbar (Quelle entfernt)':'{n} tracks no longer available (source removed)',
   'Leeren':'Clear', 'Mehr laden':'Load more', 'Nichts gefunden.':'Nothing found.',
   'Mehr als 99 Dateien':'More than 99 files',
   'TeddyCloud kann pro TAF höchstens 99 Dateien umwandeln. Diese Hörspiele sind grösser:':'TeddyCloud can encode at most 99 files per TAF. These audiobooks are larger:',
@@ -377,13 +395,12 @@ const EN = {
   'Keine Unterordner und keine Audiodateien.':'No subfolders and no audio files.',
   'Suche: „{q}“':'Search: “{q}”', ' (Ordnernamen)':' (folder names)', 'Titel':'Tracks',
   '{n} Alben':'{n} albums', '{n} Folgen':'{n} episodes', '{n} Hörspiele':'{n} audiobooks',
-  'Keine Playlists in Navidrome. Eigene Playlist: Titel über „Titel“ bei einem Album oder über die Suche hinzufügen.':'No playlists in Navidrome. Custom playlist: add tracks via “Tracks” on an album or via search.',
+  'Keine Playlists in Navidrome. Zusammenstellung: Titel über „Titel“ bei einem Album oder über die Suche hinzufügen.':'No playlists in Navidrome. Compilation: add tracks via “Tracks” on an album or via search.',
   '{n} Unterordner':'{n} subfolders', 'Folge {n}':'Episode {n}', '{n} Dateien':'{n} files',
   'Ordner ▸':'Folder ▸', 'Titel ▸':'Tracks ▸', 'in TC':'in TC', 'in Arbeit':'in progress',
   'Als eine TAF ({n})':'As one TAF ({n})',
-  '‹ zurück':'‹ back', 'alle hinzufügen':'add all', 'Zur eigenen Playlist':'Add to custom playlist',
-  '{n} Titel':'{n} tracks', 'mehr als {n}: wird aufgeteilt':'more than {n}: will be split',
-  'Bitte einen Namen für die Playlist angeben.':'Please enter a name for the playlist.',
+  '‹ zurück':'‹ back', 'alle hinzufügen':'add all', 'Zur Zusammenstellung':'Add to compilation',
+  '{n} Titel':'{n} tracks', 'mehr als {n}':'more than {n}',
   'Bitte Unterordner angeben.':'Please enter a subfolder.', 'Bitte einen Namen für die TAF angeben.':'Please enter a name for the TAF.',
   'Nichts zu übertragen.':'Nothing to transfer.', '{n} Aufträge in der Warteschlange':'{n} jobs queued', 'In der Warteschlange: {t}':'Queued: {t}',
   '{t} – {n} Dateien → 1 TAF mit {max} Kapiteln oder {p} Teile':'{t} – {n} files → 1 TAF with {max} chapters or {p} parts',
@@ -465,6 +482,7 @@ async function init(){
     $('#srcTabs').hidden=srcs.length<2;
     for(const b of document.querySelectorAll('#srcTabs button')) b.hidden=!srcs.includes(b.dataset.src);
     const saved=load('src');
+    restoreComp();
     await selectSrc(srcs.includes(saved)?saved:srcs[0]);
   }catch(e){msg(e.message);}
   refreshPresent(); poll();
@@ -577,7 +595,7 @@ async function showCols(){
   const g=$('#grid');
   if(st.src==='nd'){
     try{ st.items=await api('/api/nd/playlists'); st.total=st.items.length; render();
-         if(!st.items.length){ $('#empty').hidden=false; $('#empty').textContent=T('Keine Playlists in Navidrome. Eigene Playlist: Titel über „Titel“ bei einem Album oder über die Suche hinzufügen.'); } }
+         if(!st.items.length){ $('#empty').hidden=false; $('#empty').textContent=T('Keine Playlists in Navidrome. Zusammenstellung: Titel über „Titel“ bei einem Album oder über die Suche hinzufügen.'); } }
     catch(e){msg(e.message);}
     return;
   }
@@ -622,7 +640,7 @@ function render(){
       const b=el('button','tr',T('Ordner ▸'));
       b.onclick=e=>{e.stopPropagation(); $('#q').value=''; st.q=''; browse(it.id);}; m.append(b);
     }
-    if(st.src==='nd'&&it.kind!=='playlist'){
+    if(!st.readonly){
       const b=el('button','tr',T('Titel ▸'));
       b.onclick=e=>{e.stopPropagation(); openAlbumSongs(it);}; m.append(b);
     }
@@ -653,12 +671,13 @@ function markTiles(){
       tb.onclick=e=>{ e.stopPropagation(); openTonie(st.tafs[t.dataset.mark]); };
     } else if(tb) tb.remove();
   }
-  const n=st.sel.size, bundle=n>=2&&$('#bundle').checked;
-  $('#selBar').hidden=!n||st.readonly;
-  $('#selN').textContent=T('{n} ausgewählt',{n});
+  const comp=!!st.sendComp, n=comp?1:st.sel.size, bundle=!comp&&n>=2&&$('#bundle').checked;
+  $('#selBar').hidden=!st.sel.size||st.readonly; $('#mixSel').hidden=!st.sel.size;
+  $('#selN').textContent=T('{n} ausgewählt',{n:st.sel.size});
   $('#selDur').textContent=dur([...st.sel.values()].reduce((a,it)=>a+(it.duration||0),0));
-  $('#bundleWrap').hidden=n<2; $('#bundleName').hidden=!bundle; $('#partsWrap').hidden=bundle;
+  $('#bundleWrap').hidden=n<2; $('#editTracks').hidden=comp; $('#bundleName').hidden=!bundle; $('#partsWrap').hidden=bundle;
   $('#send').textContent=bundle?T('Als eine TAF ({n})',{n}):T('Übertragen ({n})',{n});
+  $('#autoHint').textContent=comp||bundle?(st.base?st.base+'/':'')+T('Sammlungen'):st.autoText;
   $('#tonieRow').hidden=st.readonly||!(n===1||bundle); renderTonieRow();
   const order=[...st.sel.keys()];  // Reihenfolge der Sammel-TAF = Reihenfolge der Auswahl
   for(const t of document.querySelectorAll('.tile[data-id]')){
@@ -677,31 +696,79 @@ $('#selAll').onclick=()=>{
   for(const it of vis){ if(all) st.sel.delete(it.id); else if(!st.sel.has(it.id)) st.sel.set(it.id,{...it,source:st.src,lib:st.lib}); }
   markTiles();
 };
+// ---------- Zusammenstellung: st.mix = [{source,lib,id,track,title,artist,album,duration}]
+const MAXTRACKS=500;
+const tKey = x => [x.source,x.lib||'',x.id,x.track||''].join('|');
+const inComp = x => { const k=tKey(x); return st.mix.some(y=>tKey(y)===k); };
+const clock = s => { s=Math.round(s||0); const h=Math.floor(s/3600), m=Math.floor(s%3600/60); return (h?h+':'+String(m).padStart(2,'0'):m)+':'+String(s%60).padStart(2,'0'); };
+const tSub = x => [x.artist,x.album,x.duration?clock(x.duration):''].filter(Boolean).join(' · ');
+function loadTracks(it){
+  const p=new URLSearchParams({source:it.source||'abs',id:it.id,kind:it.kind==='playlist'?'playlist':'album'}); if(it.source==='fs') p.set('lib',it.lib);
+  return api('/api/tracks?'+p);
+}
 async function openAlbumSongs(it){
-  const back={view:st.view, items:st.items, total:st.total, crumb:[...$('#crumb').childNodes].map(n=>n.cloneNode(true))};
+  const back={view:st.view, items:st.items, total:st.total, crumb:[...$('#crumb').childNodes]};
   try{
-    const d=await api(`/api/nd/albums/${it.id}/songs`);
+    const d=await loadTracks({...it,source:st.src,lib:st.lib});
     clearView();
     const c=$('#crumb'); c.replaceChildren(); const a=el('a',null,T('‹ zurück'));
     a.onclick=()=>{ st.view=back.view; st.items=back.items; st.total=back.total; render(); $('#crumb').replaceChildren(...back.crumb); };
     c.append(a, ` · ${d.name} – `);
-    const all=el('a',null,T('alle hinzufügen')); all.onclick=()=>{ for(const s of d.songs) addMix(s); renderSongs(d.songs); }; c.append(all);
-    renderSongs(d.songs);
+    const all=el('a',null,T('alle hinzufügen')); all.onclick=()=>{ addMix(d.tracks); renderSongs(d.tracks); }; c.append(all);
+    renderSongs(d.tracks);
   }catch(e){msg(e.message);}
 }
 function renderSongs(songs, heading){
   const ul=$('#songs'); ul.replaceChildren(); ul.hidden=false;
   if(heading){ const h=el('h3','sub',heading); ul.append(h); }
   for(const s of songs){
-    const li=el('li'); const inMix=st.mix.some(x=>x.id===s.id); li.classList.toggle('in',inMix);
-    const n=el('div','n'); n.append(el('span',null,s.title), el('small',null,`${s.artist} · ${s.album} · ${dur(s.duration)}`));
-    const b=el('button','add',inMix?'✓':'+'); b.title=T('Zur eigenen Playlist'); b.setAttribute('aria-label',T('Zur eigenen Playlist'));
-    b.onclick=()=>{ inMix&&st.mix.some(x=>x.id===s.id)?removeMix(s.id):addMix(s); renderSongs(songs, heading); };
+    const li=el('li'); const on=inComp(s); li.classList.toggle('in',on);
+    const n=el('div','n'); n.append(el('span',null,s.title), el('small',null,tSub(s)));
+    const b=el('button','add',on?'✓':'+'); b.title=T('Zur Zusammenstellung'); b.setAttribute('aria-label',T('Zur Zusammenstellung')+': '+s.title); b.setAttribute('aria-pressed',on);
+    b.disabled=!!st.readonly;
+    b.onclick=()=>{ inComp(s)?removeMix(s):addMix([s]); renderSongs(songs, heading); };
     li.append(n,b); ul.append(li);
   }
 }
-function addMix(s){ if(!st.mix.some(x=>x.id===s.id)) st.mix.push(s); renderMix(); }
-function removeMix(id){ st.mix=st.mix.filter(x=>x.id!==id); renderMix(); }
+function addMix(list){  // schon enthaltene Titel nicht doppelt; -> Anzahl neuer Titel
+  let n=0;
+  for(const s of list){
+    if(inComp(s)) continue;
+    if(st.mix.length>=MAXTRACKS){ msg(T('Höchstens {n} Titel.',{n:MAXTRACKS})); break; }
+    st.mix.push({source:s.source,lib:s.lib||null,id:s.id,track:s.track||'',title:s.title,artist:s.artist,album:s.album,duration:s.duration||0}); n++;
+  }
+  renderMix(); return n;
+}
+function removeMix(s){ const k=tKey(s); st.mix=st.mix.filter(x=>tKey(x)!==k); renderMix(); }
+function saveComp(){ store('tb_comp', JSON.stringify({name:$('#mixName').value, tracks:st.mix})); }
+function restoreComp(){
+  try{
+    const d=JSON.parse(load('tb_comp')||'null'); if(!d||!Array.isArray(d.tracks)) return;
+    const ok=d.tracks.filter(x=>x&&typeof x.id==='string'&&st.srcs.includes(x.source));
+    st.mix=ok; $('#mixName').value=d.name||'';
+    if(ok.length<d.tracks.length) msg(T('{n} Titel nicht mehr verfügbar (Quelle entfernt)',{n:d.tracks.length-ok.length}));
+  }catch(e){ /* egal */ }
+}
+function compSummary(){
+  const total=st.mix.reduce((a,s)=>a+(s.duration||0),0), unk=st.mix.filter(s=>!s.duration).length;
+  return [T('{n} Titel',{n:st.mix.length}), total?dur(total):'', unk?T('ohne bekannte Dauer: {n}',{n:unk}):''].filter(Boolean).join(' · ');
+}
+// Ausgewählte Alben/Hörspiele in ihre Titel auflösen und anhängen (in der Reihenfolge der Auswahl)
+async function selToComp(){
+  const btns=[$('#mixSel'),$('#editTracks')], arr=[...st.sel.values()]; if(!arr.length) return false;
+  for(const b of btns) b.disabled=true;
+  msg(T('Titel laden …'), true);
+  try{
+    const found=[]; for(const it of arr) found.push(...(await loadTracks(it)).tracks);
+    const n=addMix(found);
+    if(!$('#mixName').value.trim()&&arr.length===1) $('#mixName').value=arr[0].title;
+    saveComp(); st.sel.clear(); $('#bundle').checked=false; markTiles();
+    msg(n?T('{n} Titel hinzugefügt',{n}):T('Keine neuen Titel.'), true);
+    return true;
+  }catch(e){ if($('#sendSheet').open) sendErr(e.message); msg(e.message); return false; }
+  finally{ for(const b of btns) b.disabled=false; }
+}
+function openComp(){ $('#mixMsg').hidden=true; renderMix(); sheet('#mixSheet'); }
 function moveBtns(arr, i, rerender){
   const up=el('button',null,'↑'), dn=el('button',null,'↓');
   up.setAttribute('aria-label',T('Nach oben')); dn.setAttribute('aria-label',T('Nach unten'));
@@ -711,31 +778,50 @@ function moveBtns(arr, i, rerender){
   return [up,dn];
 }
 function renderMix(){
-  $('#mixBar').hidden=!(st.src==='nd'&&st.mix.length);
-  const total=st.mix.reduce((a,s)=>a+(s.duration||0),0);
-  $('#mixInfo').textContent=`${T('{n} Titel',{n:st.mix.length})} · ${dur(total)}${st.mix.length>st.max?' · '+T('mehr als {n}: wird aufgeteilt',{n:st.max}):''}`;
-  const ol=$('#mixList'); ol.replaceChildren();
+  $('#mixBar').hidden=!st.mix.length||st.readonly;
+  $('#mixInfo').textContent=compSummary();
+  $('#compSum').textContent=compSummary()+(st.mix.length>st.max?' · '+T('mehr als {n}',{n:st.max}):'');
+  const ol=$('#compList'); ol.replaceChildren(); ol.hidden=!st.mix.length;
   st.mix.forEach((s,i)=>{
-    const li=el('li'); const n=el('div','n'); n.append(el('div',null,s.title), el('small',null,s.artist));
-    const x=el('button',null,'✕'); x.setAttribute('aria-label',T('Entfernen')); x.onclick=()=>removeMix(s.id);
-    li.append(el('span','no',String(i+1)), n, ...moveBtns(st.mix, i, a=>{st.mix=a; renderMix();}), x); ol.append(li);
+    const li=el('li'); li.dataset.k=tKey(s);
+    const g=el('button','drag','⠿'); g.setAttribute('aria-label',T('Verschieben: {t}',{t:s.title}));
+    g.onpointerdown=e=>dragStart(e,li);
+    g.onkeydown=e=>{ const d=e.key==='ArrowUp'?-1:e.key==='ArrowDown'?1:0, j=i+d; if(!d||j<0||j>=st.mix.length) return;
+      e.preventDefault(); [st.mix[i],st.mix[j]]=[st.mix[j],st.mix[i]]; renderMix(); ol.children[j].querySelector('.drag').focus(); };
+    const n=el('div','n'); n.append(el('div',null,s.title), el('small',null,tSub(s)));
+    const x=el('button',null,'✕'); x.setAttribute('aria-label',T('Entfernen')+': '+s.title);
+    x.onclick=()=>{ const y=$('#mixSheet .sb').scrollTop; removeMix(s); $('#mixSheet .sb').scrollTop=y; };
+    li.append(g, el('span','no',String(i+1)), n, x); ol.append(li);
   });
   $('#mixSend').disabled=!st.mix.length||st.readonly;
-  if(!st.mix.length&&$('#mixSheet').open) $('#mixSheet').close();
+  saveComp();
 }
-async function sendMix(){
-  const name=$('#mixName').value.trim(), m=$('#mixMsg'); m.hidden=true;
-  const fail=(t,f)=>{ m.textContent=t; m.hidden=false; if(f) f.focus(); };
-  if(!name) return fail(T('Bitte einen Namen für die Playlist angeben.'), $('#mixName'));
-  const custom=$('#mode').value==='custom'; const subfolder=custom?$('#folder').value.trim():null;
-  if(custom&&!subfolder) return fail(T('Bitte Unterordner angeben.'));
-  $('#mixSend').disabled=true;
-  try{
-    await post('/api/jobs',{subfolder, items:[{id:'custom',title:name,source:'nd',kind:'songs',songs:st.mix.map(s=>s.id),split:st.mix.length>st.max}]});
-    st.mix=[]; $('#mixName').value=''; renderMix(); $('#mixSheet').close();
-    if(!$('#songs').hidden) $('#songs').querySelectorAll('li.in').forEach(li=>{li.classList.remove('in'); li.querySelector('.add').textContent='+';});
-    msg(T('In der Warteschlange: {t}',{t:name}), true); poll();
-  }catch(e){ fail(e.message); renderMix(); }
+// Ziehen: die *anderen* Zeilen wandern um die gezogene herum. Die gezogene bleibt im DOM stehen, sonst
+// verlöre der Browser beim Umhängen den Finger (Pointer-Capture).
+function dragStart(e, li){
+  if(e.button>0) return;
+  e.preventDefault();
+  const box=$('#mixSheet .sb'), grip=e.currentTarget, id=e.pointerId; let y=e.clientY, raf=0;
+  grip.setPointerCapture(id); li.classList.add('moving');
+  const place=()=>{
+    for(let p; (p=li.previousElementSibling); ){ const r=p.getBoundingClientRect(); if(y<r.top+r.height/2) li.after(p); else break; }
+    for(let n; (n=li.nextElementSibling); ){ const r=n.getBoundingClientRect(); if(y>r.top+r.height/2) li.before(n); else break; }
+    [...li.parentNode.children].forEach((c,i)=>{ c.querySelector('.no').textContent=i+1; });
+  };
+  const tick=()=>{  // am Rand der Liste weiterscrollen
+    const r=box.getBoundingClientRect(), edge=56, up=r.top+edge-y, dn=y-(r.bottom-edge), v=up>0?-up:dn>0?dn:0;
+    if(v){ const t0=box.scrollTop; box.scrollTop+=Math.max(-14,Math.min(14,v/4)); if(box.scrollTop!==t0) place(); }
+    raf=requestAnimationFrame(tick);
+  };
+  const move=ev=>{ if(ev.pointerId===id){ y=ev.clientY; place(); } };
+  const end=ev=>{
+    if(ev.pointerId!==id) return;
+    cancelAnimationFrame(raf); grip.removeEventListener('pointermove',move); grip.removeEventListener('pointerup',end); grip.removeEventListener('pointercancel',end);
+    const by=new Map(st.mix.map(s=>[tKey(s),s])), t0=box.scrollTop;
+    st.mix=[...li.parentNode.children].map(c=>by.get(c.dataset.k)); renderMix(); box.scrollTop=t0;
+  };
+  grip.addEventListener('pointermove',move); grip.addEventListener('pointerup',end); grip.addEventListener('pointercancel',end);
+  raf=requestAnimationFrame(tick);
 }
 function toggle(it){ st.sel.has(it.id)?st.sel.delete(it.id):st.sel.set(it.id,{...it,source:st.src,lib:st.lib}); markTiles(); }
 
@@ -759,6 +845,11 @@ function askBig(big){
 // Übertragen-Blatt: Auswahl prüfen, Ablage und Optionen, dann senden
 function renderSelList(){
   const ol=$('#selList'); ol.replaceChildren();
+  if(st.sendComp){
+    const li=el('li'), n=el('div','n'); n.append(el('div',null,$('#mixName').value.trim()), el('small',null,compSummary()));
+    const b=el('button',null,T('Bearbeiten')); b.style.padding='0 12px'; b.onclick=()=>{ $('#sendSheet').close(); openComp(); };
+    li.append(n,b); ol.append(li); return;
+  }
   const bundle=st.sel.size>=2&&$('#bundle').checked, arr=[...st.sel.values()];
   arr.forEach((it,i)=>{
     const li=el('li'); const n=el('div','n');
@@ -772,29 +863,33 @@ function renderSelList(){
   });
 }
 // Tonie gleich beim Übertragen vormerken (nur wenn genau ein Auftrag entsteht)
-const selKey=()=>[...st.sel.keys()].sort().join('|');
+const selKey=()=>st.sendComp?'comp':[...st.sel.keys()].sort().join('|');
 function renderTonieRow(){
   if(st.sendTonie&&st.sendTonie.key!==selKey()) st.sendTonie=null;  // andere Auswahl: Vormerkung verwerfen
   const x=st.sendTonie;
   $('#tonieRowName').hidden=$('#tonieRowX').hidden=!x; $('#tonieRowHint').hidden=!!x; $('#tonieRowBtn').textContent=x?T('ändern'):T('Figur wählen');
   if(x) $('#tonieRowName').textContent=x.name;
 }
-function sendTitle(){ const b=st.sel.size>=2&&$('#bundle').checked; return b?($('#bundleName').value.trim()||T('Name der TAF')):([...st.sel.values()][0]||{}).title||''; }
+function sendTitle(){ if(st.sendComp) return $('#mixName').value.trim(); const b=st.sel.size>=2&&$('#bundle').checked; return b?($('#bundleName').value.trim()||T('Name der TAF')):([...st.sel.values()][0]||{}).title||''; }
 $('#tonieRowBtn').onclick=()=>openTonie(null, null, x=>{ st.sendTonie={...x,key:selKey()}; renderTonieRow(); });
 $('#tonieRowX').onclick=()=>{ st.sendTonie=null; renderTonieRow(); };
-function openSend(){
+function openSend(comp){
+  st.sendComp=comp===true; markTiles();
   $('#sendMsg').hidden=true; $('#send').disabled=st.readonly;
   $('#adv').open=$('#parts').checked||!!$('#chapMin').value.trim();
   renderSelList(); sheet('#sendSheet');
 }
 function sendErr(t, focus){ const m=$('#sendMsg'); m.textContent=t; m.hidden=false; if(focus){ if(focus.closest('details')) focus.closest('details').open=true; focus.focus(); } }
 async function send(){
-  if(!st.sel.size) return;
+  const comp=!!st.sendComp;
+  if(!(comp?st.mix:[...st.sel]).length) return;
   $('#sendMsg').hidden=true;
   const custom=$('#mode').value==='custom';
   const subfolder=custom?$('#folder').value.trim():null;
   if(custom&&!subfolder) return sendErr(T('Bitte Unterordner angeben.'), $('#folder'));
   let items=[...st.sel.values()].map(it=>({id:it.id,title:it.title,files:it.files,source:it.source||'abs',lib:it.lib,kind:it.kind||'album'}));
+  if(comp) items=[{id:'custom',title:$('#mixName').value.trim(),files:st.mix.length,source:'mix',kind:'tracks',
+    tracks:st.mix.map(({source,lib,id,track,title})=>({source,lib,id,track,title:title.slice(0,500)}))}];
   const bundle=items.length>=2&&$('#bundle').checked?$('#bundleName').value.trim():null;
   if(items.length>=2&&$('#bundle').checked&&!bundle) return sendErr(T('Bitte einen Namen für die TAF angeben.'), $('#bundleName'));
   const cm=$('#chapMin').value.trim(), chapter_min=cm?Number(cm):0;
@@ -808,7 +903,7 @@ async function send(){
     if(choice==='skip') items=items.filter(it=>!(it.files>st.max)); else if(choice==='merge') merge=true; else split=true;
     if(!items.length) return sendErr(T('Nichts zu übertragen.'));
   }
-  items=items.map(it=>({id:it.id,title:it.title,source:it.source,kind:it.kind,lib:(it.source==='nd'||it.source==='fs')?String(it.lib):null,split:split&&it.files>st.max,merge:merge&&it.files>st.max,parts_min:parts?60:0}));
+  items=items.map(it=>({id:it.id,title:it.title,source:it.source,kind:it.kind,tracks:it.tracks||[],lib:(it.source==='nd'||it.source==='fs')?String(it.lib):null,split:split&&it.files>st.max,merge:merge&&it.files>st.max,parts_min:parts?60:0}));
   const one=bundle||items.length===1;
   const tonie=one&&st.sendTonie?{ruid:st.sendTonie.ruid,expect:st.sendTonie.expect}:null;
   $('#send').disabled=true;
@@ -816,7 +911,10 @@ async function send(){
        if(tonie) st.sendTonie=null;
        $('#sendSheet').close();
        msg(bundle?T('In der Warteschlange: {t}',{t:bundle}):items.length>1?T('{n} Aufträge in der Warteschlange',{n:items.length}):T('In der Warteschlange: {t}',{t:items[0].title}), true);
-       $('#bundle').checked=false; $('#bundleName').value=''; st.sel.clear(); markTiles(); poll(); }
+       if(comp){ st.mix=[]; $('#mixName').value=''; st.sendComp=false; renderMix();
+         if(!$('#songs').hidden) for(const li of $('#songs').querySelectorAll('li.in')){ li.classList.remove('in'); li.querySelector('.add').textContent='+'; } }
+       else { $('#bundle').checked=false; $('#bundleName').value=''; st.sel.clear(); }
+       markTiles(); poll(); }
   catch(e){ sendErr(e.message); }
   finally{ $('#send').disabled=false; }
 }
@@ -972,11 +1070,19 @@ $('#chapMin').value=load('tb_chap_min')||'';
 $('#chapMin').onchange=()=>store('tb_chap_min',$('#chapMin').value.trim());
 $('#parts').onchange=()=>store('tb_parts',$('#parts').checked?'1':'0');
 $('#mode').onchange=e=>{ const c=e.target.value==='custom'; $('#customWrap').hidden=!c; $('#autoHint').hidden=c; if(c) $('#folder').focus(); };
-$('#next').onclick=openSend;
+$('#next').onclick=()=>openSend(false);
+$('#editTracks').onclick=async()=>{ if(await selToComp()){ $('#sendSheet').close(); openComp(); } };
+$('#mixSel').onclick=selToComp;
 $('#send').onclick=send;
-$('#mixOpen').onclick=()=>{ $('#mixMsg').hidden=true; sheet('#mixSheet'); };
-$('#mixSend').onclick=sendMix;
-$('#mixClear').onclick=()=>{ st.mix=[]; renderMix(); };
+$('#mixOpen').onclick=openComp;
+$('#mixName').oninput=saveComp;
+$('#mixSend').onclick=()=>{
+  if(!$('#mixName').value.trim()){ const m=$('#mixMsg'); m.textContent=T('Bitte einen Namen für die TAF angeben.'); m.hidden=false; $('#mixName').focus(); return; }
+  $('#mixSheet').close(); openSend(true);
+};
+$('#compAdd').onclick=()=>{ $('#mixSheet').close(); msg(T('Alben oder einzelne Titel (Knopf „Titel“) auswählen, dann unten „+ Auswahl“ bzw. „Öffnen“.'), true); };
+$('#mixClear').onclick=()=>{ st.mix=[]; $('#mixName').value=''; renderMix(); $('#mixSheet').close(); };
+$('#sendSheet').addEventListener('close',()=>{ if(st.sendComp){ st.sendComp=false; markTiles(); } });
 $('#none').onclick=()=>{st.sel.clear(); markTiles();};
 $('#clr').onclick=async()=>{await api('/api/jobs/clear',{method:'POST'}); poll();};
 if(EMB){ $('#ownWin').hidden=false; $('#ownWinA').href=location.origin+'/'; }

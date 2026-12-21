@@ -17,6 +17,7 @@ from .clients import ApiError
 from .fs import shown
 from . import i18n
 from .i18n import t
+from .tracks import Tracks, nd_order as nd_tracks
 
 log = logging.getLogger("teddybridge")
 
@@ -74,6 +75,12 @@ def find_marker(tc, base, short, max_depth=6):
                 if m and m.group(1) == short and not m.group(2):
                     out.append((rel, n))
     return out
+
+
+def tracks_mark(tracks):
+    """Kennzeichen einer Zusammenstellung: 't' (kommt in Hex nie vor) + Hash über die Titelfolge."""
+    key = ";".join(f"{x['source']}:{x.get('lib') or ''}:{x['id']}:{x.get('track') or ''}" for x in tracks)
+    return "t" + hashlib.sha1(key.encode()).hexdigest()[:7]
 
 
 class Reserved(Exception):
@@ -388,17 +395,11 @@ def part_name(clean, k, n, short):
 PARTS_OF = re.compile(r" (?:von|of) (\d{1,2}) \[[^\[\]/]{8}-\d{1,2}\]\.taf$", re.IGNORECASE)
 
 
-def nd_tracks(album):
-    """Titel eines Navidrome-Albums in Abspielreihenfolge (CD, Titelnummer, sonst Reihenfolge der API)."""
-    songs = [(i, s) for i, s in enumerate(album.get("song") or []) if not s.get("isDir")]
-    songs.sort(key=lambda t: (t[1].get("discNumber") or 1, t[1].get("track") or 0, t[0]))
-    return [s for _, s in songs]
-
-
 class Queue:
     def __init__(self, cfg, abs_, tc, lib_name, nd=None, nd_folder_name=None, fs=None):
         self.cfg, self.abs, self.tc, self.lib_name = cfg, abs_, tc, lib_name
         self.nd, self.nd_folder_name, self.fs = nd, nd_folder_name, fs
+        self.tracks = Tracks(abs_, nd, fs)
         self.q = queue.Queue()
         self.jobs = {}
         self.batches = {}
@@ -424,6 +425,9 @@ class Queue:
                            + (":" + ",".join(i.get("songs") or []) if i.get("songs") else "") for i in items)
             items = [{"id": "bundle", "title": bundle, "source": "mix", "kind": "bundle", "items": list(items),
                       "mark": "k" + hashlib.sha1(key.encode()).hexdigest()[:7]}]  # 'k' kommt in Hex nie vor
+        for it in items:
+            if it.get("kind") == "tracks":
+                it["mark"] = tracks_mark(it["tracks"])
         with self.lock:
             if tonie:  # tonie: gleich vormerken (nur bei genau einem Auftrag; main prüft das)
                 other = next((j for j in self.jobs.values() if j["state"] not in FINAL
@@ -438,7 +442,7 @@ class Queue:
                     "id": jid, "batch": bid, "item_id": it["id"], "title": it.get("title") or it["id"],
                     "source": it.get("source") or "abs", "lib": it.get("lib"),
                     "kind": it.get("kind") or "album", "songs": list(it.get("songs") or []),
-                    "items": it.get("items") or [],
+                    "items": it.get("items") or [], "tracks": it.get("tracks") or [],
                     "mark": it.get("mark") or (self.fs.mark(it.get("lib"), it["id"]) if it.get("source") == "fs" else
                              id8(it["id"], it.get("source") or "abs", it.get("kind") or "album", it.get("songs"))),
                     "subfolder": sub, "split": bool(it.get("split")), "merge": bool(it.get("merge")),
@@ -458,7 +462,7 @@ class Queue:
 
     def snapshot(self):
         with self.lock:
-            return [dict(j) for j in sorted(self.jobs.values(), key=lambda j: j["id"])]
+            return [{k: v for k, v in j.items() if k != "tracks"} for j in sorted(self.jobs.values(), key=lambda j: j["id"])]
 
     def set_tonie(self, jid, tonie):
         """Tonie für einen noch laufenden/wartenden Auftrag vormerken (None = Vormerkung entfernen).
@@ -614,21 +618,33 @@ class Queue:
             files += fs
         return job["title"], [t("Sammlungen")], None, files
 
+    def _prepare_tracks(self, job):
+        """Zusammenstellung: einzelne Titel aus beliebigen Quellen, genau in dieser Reihenfolge.
+        -> wie _prepare, dazu die fertigen Stücke (ein Titel = ein Stück)."""
+        pieces = [dict(tr["piece"]) for tr in self.tracks.resolve(job["tracks"])]
+        files = list({id(p["f"]): p["f"] for p in pieces}.values())
+        return job["title"], [t("Sammlungen")], None, files, pieces
+
     def _process(self, jid, job):
         short = job["mark"]
         base = self.cfg.tc_base
         bundle = job.get("kind") == "bundle"
 
-        title, parts, seq, files = self._prepare_bundle(job) if bundle else self._prepare(job)
+        picked = None  # Zusammenstellung: Stücke stehen schon fest
+        if job.get("kind") == "tracks":
+            title, parts, seq, files, picked = self._prepare_tracks(job)
+        else:
+            title, parts, seq, files = self._prepare_bundle(job) if bundle else self._prepare(job)
+        count = len(picked or files)
         folder = join_rel(base, job["subfolder"]) if job["subfolder"] else join_rel(base, *parts)
         self._set(jid, title=title, folder=folder)
 
         if not files:
             raise ApiError(t("keine Audiodateien"))
         by_time = bool(job.get("parts_min")) and not bundle
-        if len(files) > MAX_FILES and not (job["split"] or job.get("merge") or bundle or by_time):
+        if count > MAX_FILES and not (job["split"] or job.get("merge") or bundle or by_time):
             raise ApiError(t("{n} Audiodateien, TeddyCloud erlaubt max. {max} – nicht übertragen (weder Aufteilen noch "
-                             "Zusammenfügen gewählt)", n=len(files), max=MAX_FILES))
+                             "Zusammenfügen gewählt)", n=count, max=MAX_FILES))
 
         # Duplikatprüfung im ganzen Basisordner (auch wenn sich Serie/Ordner seither geändert hat)
         # auch in TC_BASE_EXTRA (z. B. alter Basisordner): dort nur suchen, nie schreiben
@@ -648,7 +664,7 @@ class Queue:
             return
 
         clean = clean_name(numbered(title, seq))
-        pieces = expand(files)
+        pieces = picked or expand(files)
         chunks, split_note, chap_note = None, None, None
         if job.get("chapter_min"):
             before = len(pieces)
