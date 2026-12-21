@@ -132,7 +132,7 @@ Each opens the list of figures TeddyCloud knows (picture, name, current assignme
 - Figures are read from the default content folder (no per-box overlay). The box picks up the new content the next time the figure is placed.
 - Disabled in read-only mode.
 
-**Custom model** (since 1.8, needs a TeddyCloud with custom models, from 2026): the confirmation step can also give the figure its own name and picture, as TeddyCloud's own “custom tonies” do. Without the tick, the figure keeps its model, e.g. the look of a physical Tonie with new audio.
+**Custom model** (since 1.8, needs a TeddyCloud that can edit custom models, i.e. has `/api/toniesCustomJsonUpsert`; otherwise teddybridge says so): the confirmation step can also give the figure its own name and picture, as TeddyCloud's own “custom tonies” do. Without the tick, the figure keeps its model, e.g. the look of a physical Tonie with new audio.
 - Series and episode are suggested from the item (e.g. *Deine Geschwister* – *Das Grüne von Fünf*), the model ID from the series (`deine-geschwister`). Everything can be edited.
 - The picture is chosen from TeddyCloud's `www/custom_img`, including subfolders.
 - If the model ID already exists, you choose: use the existing model unchanged, or create a new one (`deine-geschwister-2`).
