@@ -230,7 +230,7 @@ The unit runs with `ProtectSystem=strict` and `ProtectHome=yes`. Mount NAS share
 
 If TeddyCloud already runs in Docker, the most elegant setup is teddybridge as a second service in the same compose stack: both share a Docker network, teddybridge talks to TeddyCloud directly by its service name (`TC_URL=http://teddycloud`) – without a reverse proxy in between (no proxy timeouts or 502 during long encodes), and TeddyCloud does not need to be reachable from outside for teddybridge.
 
-Prebuilt image (amd64): `ghcr.io/urza-lab/teddybridge:latest`. No need to clone:
+Prebuilt image (amd64 and arm64, e.g. Raspberry Pi): `ghcr.io/urza-lab/teddybridge:latest`, or pin a version with `:1.7.0` or `:1.7`. No need to clone:
 
 1. Copy the `teddybridge` service from [`deploy/docker-compose.example.yml`](deploy/docker-compose.example.yml) into TeddyCloud's `docker-compose.yml` (variant A), or use it as a separate compose file that joins the TeddyCloud network (variant B). Keep the `teddybridge-config` volume, and add both volumes to the top-level `volumes:` section.
 2. Start it: `docker compose up -d teddybridge`
