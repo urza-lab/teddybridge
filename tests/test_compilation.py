@@ -19,6 +19,11 @@ CHS = [4.0, 6.0, 5.0]
 HOTZ = "N1hotzenplotzAAAAAAAAA"
 
 
+def tracks_mark_of(trs):
+    from app.worker import tracks_mark
+    return tracks_mark([{**x, "lib": x["lib"] if x["source"] == "fs" else None} for x in trs])
+
+
 def main():
     tmp = tempfile.mkdtemp(prefix="tb-comp-")
     lib, keep = os.path.join(tmp, "tclib"), os.path.join(tmp, "keep")
@@ -53,7 +58,7 @@ def main():
             return r.json()["tracks"]
 
         def ref(x):
-            return {k: x[k] for k in ("source", "lib", "id", "track", "title")}
+            return {k: x[k] for k in ("source", "lib", "id", "track", "title", "join") if k in x}
 
         def send(title, trs, **kw):
             item = {"id": "custom", "source": "mix", "kind": "tracks", "title": title, "tracks": [ref(x) for x in trs], **kw.pop("item", {})}
@@ -105,6 +110,18 @@ def main():
         check(j["state"] == "done" and j["folder"].endswith("/Kinder/Musik"), "eigener Unterordner, einzelner Titel")
         check(not any(d.startswith("_src_") for _, ds, _ in os.walk(lib) for d in ds), "keine _src_-Reste")
 
+        print("Eigene Kapitel (Titel verbinden)")
+        J = lambda x: {**x, "join": True}  # noqa: E731
+        plain = [a[0], a[1], a[2], hotz[0]]
+        from app.worker import tracks_mark
+        check(tracks_mark([J(x) for x in plain[:3]] + plain[3:]) != tracks_mark(plain)
+              and tracks_mark([plain[0], J(plain[1]), J(plain[2]), plain[3]]) == tracks_mark([J(x) for x in plain[:3]] + plain[3:]),
+              "Kapitel ändern das Kennzeichen; „verbinden“ beim ersten Titel zählt nicht")
+        check(run("Ohne", plain)["mark"] == tracks_mark_of(plain), "ohne Verbindungen: Kennzeichen wie bisher")
+        r = c.post("/api/compilations", json={"name": "Mit Kapiteln", "tracks": [{**ref(x), "artist": "", "album": "", "duration": 1} for x in [a[0], J(a[1])]]})
+        sv = next(x for x in c.get("/api/compilations").json()["items"] if x["id"] == r.json()["id"])
+        check([x.get("join") for x in sv["tracks"]] == [False, True], "gespeicherte Zusammenstellung behält die Kapitel")
+
         print("Mehr als 99 Titel")
         big = tracks("abs", C)
         check(len(big) == 100, "100 Titel gelistet")
@@ -140,6 +157,13 @@ def main():
                   f"Kapitel 3, MP3, Kapitel 1: richtig geschnitten und geordnet ({secs} {j['error'] or ''})")
             dl = [x for x in httpx.get(f"http://127.0.0.1:{ABS_P}/_mock/log").json() if x["path"].endswith("/download")]
             check(len(dl) == 1, f"m4b nur einmal heruntergeladen ({len(dl)})")
+            j = run("Kapitel verbunden", [ch[0], J(ch[1]), J(ft[0]), ch[2]])
+            t = j["tafs"][0] if j["tafs"] else ""
+            kd = os.path.join(keep, t.replace("/", "_"))
+            secs = [ta.decoded_seconds(os.path.join(kd, n))[0] for n in sorted(os.listdir(kd))] if os.path.isdir(kd) else []
+            check(j["state"] == "done" and len(secs) == 2 and all(abs(x - y) < 0.4 for x, y in zip(secs, [17, 5])),
+                  f"m4b-Kapitel und MP3 zu einem Kapitel verbunden ({secs} {j['error'] or ''})")
+            check(run("Kapitel verbunden", [J(ch[0]), J(ch[1]), J(ft[0]), ch[2]])["state"] == "skipped", "dieselben Kapitel nochmals: übersprungen")
         log.flush()
         check("Traceback" not in open(os.path.join(tmp, "app.log")).read() and src is not None, "keine unerwarteten Ausnahmen")
     finally:

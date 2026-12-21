@@ -24,7 +24,7 @@ from .plex import Plex
 log = logging.getLogger("teddybridge")
 
 SECRET_KEYS = ("TC_AUTH", "ABS_TOKEN", "ND_PASS", "PLEX_TOKEN", "UI_PASS_HASH", "DISCORD_WEBHOOK")
-SHOWN_KEYS = ("TC_URL", "TC_BASE", "ABS_URL", "ND_URL", "ND_USER", "PLEX_URL", "FS_ROOTS", "UI_USER", "UI_LANG",
+SHOWN_KEYS = ("TC_URL", "TC_BASE", "ABS_URL", "ND_URL", "ND_USER", "PLEX_URL", "TAF_ID", "FS_ROOTS", "UI_USER", "UI_LANG",
               "FRAME_ANCESTORS", "TRUSTED_PROXIES")
 _ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"  # ohne 0/O, 1/I: gut abzutippen; 12 Zeichen = 60 Bit
 
@@ -85,6 +85,7 @@ class Store:
         else:
             out["TC_AUTH"] = ""
         out["TC_BASE"] = _s(d.get("TC_BASE"), 200)
+        out["TAF_ID"] = "0" if d.get("noTafId") else ""
         if d.get("useAbs"):
             out["ABS_URL"] = _url(d.get("ABS_URL"))
             out["ABS_TOKEN"] = _s(d.get("ABS_TOKEN"), 4000) or cur("ABS_TOKEN")

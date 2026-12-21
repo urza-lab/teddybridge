@@ -15,6 +15,8 @@ label{display:grid;gap:4px;color:var(--mut);font-size:14px}
 input,button{font:inherit;color:var(--fg);background:var(--card);border:1px solid var(--line);border-radius:8px;padding:9px 10px}
 input:focus{outline:2px solid var(--acc);outline-offset:-1px}
 button{background:var(--acc);border-color:var(--acc);color:#fff;font-weight:600;cursor:pointer;margin-top:4px}
+.keep{display:flex;align-items:center;gap:8px}
+.keep input{width:18px;height:18px;margin:0;accent-color:var(--acc)}
 .err{color:var(--err);margin:0}
 .hint{margin:0;font-size:14px;color:var(--mut)}
 .hint a{color:var(--acc)}
@@ -27,6 +29,7 @@ button{background:var(--acc);border-color:var(--acc);color:#fff;font-weight:600;
   <p class="hint" id="frameHint" hidden>Die Anmeldung klappt in TeddyCloud nicht, weil der Browser das Cookie im Rahmen blockiert (TeddyCloud und teddybridge laufen unter verschiedenen Adressen). <a href="/" target="_top">teddybridge im eigenen Fenster öffnen</a></p>
   <label>Benutzer<input name="username" id="username" autocomplete="username" autocapitalize="none" spellcheck="false" required autofocus></label>
   <label>Passwort<input name="password" id="password" type="password" autocomplete="current-password" required></label>
+  <label class="keep"><input type="checkbox" name="remember" value="1" checked> Angemeldet bleiben (30 Tage)</label>
   <button type="submit">Anmelden</button>
 </form>
 <script>
@@ -46,7 +49,7 @@ if(document.documentElement.lang==='en'){
     'Die Anmeldung klappt in TeddyCloud nicht, weil der Browser das Cookie im Rahmen blockiert (TeddyCloud und teddybridge laufen unter verschiedenen Adressen).':
     'Logging in inside TeddyCloud does not work because the browser blocks the cookie in the frame (TeddyCloud and teddybridge run on different sites).',
     'teddybridge im eigenen Fenster öffnen':'Open teddybridge in its own window',
-    'Benutzer':'User','Passwort':'Password','Anmelden':'Log in'};
+    'Benutzer':'User','Passwort':'Password','Anmelden':'Log in','Angemeldet bleiben (30 Tage)':'Stay signed in (30 days)'};
   const w=document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
   for(let n; (n=w.nextNode());){ const k=n.nodeValue.trim(); if(EN[k]) n.nodeValue=n.nodeValue.replace(k, EN[k]); }
   document.title='teddybridge – Log in';

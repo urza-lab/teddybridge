@@ -67,6 +67,7 @@ main{padding:12px 12px calc(96px + var(--safe-b))}
 .tile .ep{color:var(--acc);font-weight:700;font-size:12px}
 .tile .s{color:var(--mut);font-size:12px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 .badge{position:absolute;top:6px;left:6px;background:var(--ok);color:#fff;font-size:11px;font-weight:600;border-radius:6px;padding:2px 6px}
+.badge.part{background:#b45309}
 .badge.q{background:var(--fg);color:var(--bg)}
 .badge.warn{background:var(--err);top:auto;bottom:auto;left:6px;margin-top:24px}
 .check{position:absolute;top:6px;right:6px;width:26px;height:26px;border-radius:50%;border:2px solid #fff;background:rgba(0,0,0,.25);color:#fff;display:grid;place-items:center;font-size:14px;font-weight:700;box-shadow:0 1px 3px rgba(0,0,0,.3)}
@@ -83,6 +84,23 @@ main{padding:12px 12px calc(96px + var(--safe-b))}
 .songs li button{min-width:44px}
 .songs li.in .add{border-color:var(--ok);color:var(--ok)}
 h3.sub{margin:22px 0 8px;font-size:15px;color:var(--mut)}
+
+/* Listenansicht: eine Zeile je Eintrag */
+.grid.rows{display:flex;flex-direction:column;gap:6px}
+.grid.rows .tile{flex-direction:row;align-items:center;border-radius:10px;padding-right:44px;min-height:56px}
+.grid.rows .tile>img,.grid.rows .tile>.ph{width:52px;height:52px;flex:none}
+.grid.rows .tile .meta{flex:1;min-width:0;flex-flow:row wrap;align-items:center;gap:1px 8px;padding:5px 8px}
+.grid.rows .tile .t{flex:1 1 100%;-webkit-line-clamp:1}
+.grid.rows .tile .s{max-width:100%}
+.grid.rows .tile .tr{margin:2px 0 2px auto;min-height:30px;align-self:center}
+.grid.rows .tile .tr~.tr{margin-left:0}
+.grid.rows .tile .check{top:50%;right:10px;margin-top:-13px}
+.grid.rows .tile .badge{position:static;flex:none;order:2}
+.grid.rows .tile .badge.warn{margin:0 0 0 6px;order:3}
+.grid.rows .coll{padding:6px 12px}
+#layout{flex:none;line-height:1}
+.ic{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;vertical-align:-3px;flex:none}
+.opts .ic{opacity:.8}
 
 /* ---------- Leiste unten: erscheint mit Auswahl ---------- */
 #bar{position:fixed;left:0;right:0;bottom:0;z-index:15;padding:8px 12px calc(8px + var(--safe-b));pointer-events:none}
@@ -136,11 +154,16 @@ ol.list li .n small{color:var(--mut)}
 ol.list li .no{color:var(--acc);font-weight:700;width:1.6em;flex:none}
 ol.list li button{min-width:36px;min-height:36px;padding:0}
 /* Zusammenstellung: Griff zum Ziehen (Finger und Maus), Pfeiltasten auf dem Griff gehen auch */
-#compList{user-select:none;-webkit-user-select:none}
+#compList,#waitList{user-select:none;-webkit-user-select:none}
 #compList li{padding-left:4px}
-#compList .drag{touch-action:none;cursor:grab;border:0;background:none;color:var(--mut);font-size:18px;min-width:40px;min-height:44px}
-#compList li.moving{background:var(--sel);box-shadow:0 0 0 2px var(--acc) inset}
-#compList li.moving .drag{cursor:grabbing;color:var(--acc)}
+#compList li.joined{border-top:1px dashed var(--line);background:color-mix(in srgb,var(--acc) 5%,transparent)}
+#compList li.joined .no{color:var(--mut);font-weight:400}
+#compList .join{color:var(--mut);border:0;background:none}
+#compList .join[aria-pressed=true]{color:var(--acc)}
+#compList .join:disabled{visibility:hidden}
+.drag{touch-action:none;cursor:grab;border:0;background:none;color:var(--mut);font-size:18px;min-width:40px;min-height:44px}
+.moving{background:var(--sel);box-shadow:0 0 0 2px var(--acc) inset}
+.moving .drag{cursor:grabbing;color:var(--acc)}
 #compSum{font-weight:600;margin:0 0 8px}
 #compAdd{width:100%;margin-bottom:6px}
 #editTracks{width:100%;margin:0 0 16px}
@@ -148,7 +171,7 @@ ol.list li button{min-width:36px;min-height:36px;padding:0}
 .opts li button{width:100%;text-align:left;border:0;border-radius:10px;padding:12px;display:flex;align-items:center;gap:10px;background:none}
 .opts li button.on{background:var(--sel);font-weight:600}
 .opts li button.on::after{content:"✓";margin-left:auto;color:var(--acc)}
-.opts a{display:flex;padding:12px;text-decoration:none;color:inherit;border-radius:10px}
+.opts a{display:flex;align-items:center;gap:10px;padding:12px;text-decoration:none;color:inherit;border-radius:10px}
 .seg2{display:flex;overflow-x:auto;scrollbar-width:none;background:var(--bg);border-radius:12px;padding:3px;gap:3px;margin-bottom:14px}
 .seg2 button{flex:1 0 auto;border:0;background:none;min-height:38px;padding:4px 7px;font-size:14px;border-radius:9px}
 .seg2 button.on{background:var(--card);font-weight:600;box-shadow:0 1px 3px rgba(0,0,0,.15)}
@@ -158,6 +181,10 @@ ol.list li button{min-width:36px;min-height:36px;padding:0}
 /* Warteschlange */
 .job{padding:10px 0;border-bottom:1px solid var(--line);font-size:14px}
 .job:last-child{border-bottom:0}
+#waitList .job{display:flex;align-items:flex-start;gap:4px}
+#waitList .job .n{flex:1;min-width:0}
+#waitList .job>button{flex:none;min-width:40px;min-height:40px;padding:0}
+.job.cancelled{opacity:.6}
 .job .t{font-weight:600}
 .job .st{color:var(--mut);font-size:13px;word-break:break-word}
 .job.done .st{color:var(--ok)} .job.error .st{color:var(--err)}
@@ -206,6 +233,7 @@ ol.list li button{min-width:36px;min-height:36px;padding:0}
       <option value="media.duration:0" data-abs>Kürzeste zuerst</option>
       <option value="media.duration:1" data-abs>Längste zuerst</option>
     </select></label>
+    <button id="layout" class="icon" aria-label="Listenansicht" title="Listenansicht"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 6h13M8 12h13M8 18h13"/><circle cx="3.5" cy="6" r="1"/><circle cx="3.5" cy="12" r="1"/><circle cx="3.5" cy="18" r="1"/></svg></button>
   </div>
   <div class="seg" role="tablist">
     <button id="tAll" class="on">Alle</button><button id="tSer">Serien</button><button id="tCol">Sammlungen</button>
@@ -252,8 +280,10 @@ ol.list li button{min-width:36px;min-height:36px;padding:0}
   <div class="sh"><h3>teddybridge</h3><small id="ver" class="hint"></small><button class="icon x" aria-label="Schliessen">✕</button></div>
   <div class="sb">
     <ul class="opts">
-      <li id="ownWin" hidden><a target="_blank" rel="noopener" id="ownWinA">↗ In eigenem Fenster öffnen</a></li>
-      <li id="settingsLi" hidden><a href="/settings" target="_top">⚙ Einstellungen</a></li>
+      <li id="ownWin" hidden><a target="_blank" rel="noopener" id="ownWinA"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4h6v6"/><path d="M20 4l-9 9"/><path d="M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></svg>In eigenem Fenster öffnen</a></li>
+      <li><button id="savedBtn"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18V5l11-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="17" cy="16" r="3"/></svg>Gespeicherte Zusammenstellungen</button></li>
+      <li><button id="rescanBtn"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.34-5.66"/><path d="M20 4v5h-5"/></svg>TeddyCloud-Bibliothek neu einlesen</button></li>
+      <li id="settingsLi" hidden><a href="/settings" target="_top"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>Einstellungen</a></li>
     </ul>
     <div class="field" id="langWrap" hidden style="margin-top:12px"><label for="langSel">Sprache</label>
       <select id="langSel"><option value="de">Deutsch</option><option value="en">English</option></select></div>
@@ -300,16 +330,27 @@ ol.list li button{min-width:36px;min-height:36px;padding:0}
     <p id="compSum"></p>
     <ol class="list" id="compList"></ol>
     <button id="compAdd">+ Weitere hinzufügen</button>
-    <p class="hint">Am Griff ⠿ ziehen, um die Reihenfolge zu ändern. Entfernen betrifft nur diese Liste, nie die Originaldateien.</p>
+    <p class="hint">Am Griff ⠿ ziehen, um die Reihenfolge zu ändern. Das Kettenglied verbindet einen Titel mit dem davor zu einem Kapitel, auf der Box springt man dann nur zwischen Kapiteln. Entfernen betrifft nur diese Liste, nie die Originaldateien.</p>
     <p id="mixMsg" class="err" hidden></p>
   </div>
-  <div class="sf"><button id="mixClear">Leeren</button><button id="mixSend" class="primary">Weiter</button></div>
+  <div class="sf"><button id="mixClear">Leeren</button><button id="mixSave">Speichern</button><button id="mixSend" class="primary">Weiter</button></div>
+</dialog>
+
+<!-- Gespeicherte Zusammenstellungen -->
+<dialog id="savedSheet">
+  <div class="grab"></div>
+  <div class="sh"><h3>Gespeicherte Zusammenstellungen</h3><button class="icon x" aria-label="Schliessen">✕</button></div>
+  <div class="sb">
+    <p id="savedWarn" class="err" hidden>Kein dauerhafter Speicher (Docker: Volume für /config einhängen): Die Listen gehen beim nächsten Neustart verloren.</p>
+    <ol class="list" id="savedList"></ol>
+    <p class="hint">Gespeichert wird nur die Titelliste. Nach dem Ändern entsteht beim Übertragen eine neue TAF; die bisherige bleibt in TeddyCloud, bis du sie dort löschst.</p>
+  </div>
 </dialog>
 
 <!-- Warteschlange -->
 <dialog id="queueSheet">
   <div class="grab"></div>
-  <div class="sh"><h3>Warteschlange</h3><button id="clr" class="link">Erledigte entfernen</button><button class="icon x" aria-label="Schliessen">✕</button></div>
+  <div class="sh"><h3>Warteschlange</h3><button id="cancelAll" class="link" hidden>Wartende abbrechen</button><button id="clr" class="link">Erledigte entfernen</button><button class="icon x" aria-label="Schliessen">✕</button></div>
   <div class="sb" id="jobs"></div>
 </dialog>
 
@@ -360,9 +401,9 @@ const EN = {
   'Sprache':'Language', 'Dateien':'Files', 'Bibliothek':'Library', 'Alle':'All', 'Serien':'Series', 'Sammlungen':'Collections',
   'Sortierung':'Sort order', 'Zuletzt hinzugefügt':'Recently added', 'Titel A–Z':'Title A–Z', 'Autor A–Z':'Author A–Z',
   'Kürzeste zuerst':'Shortest first', 'Längste zuerst':'Longest first', 'Suchen…':'Search…', 'Suche':'Search',
-  'Abmelden':'Log out', '⚙ Einstellungen':'⚙ Settings', 'Ablage':'Destination', 'Automatisch':'Automatic', 'Eigener Unterordner':'Custom subfolder',
+  'Abmelden':'Log out', 'Einstellungen':'Settings', 'Ablage':'Destination', 'Automatisch':'Automatic', 'Eigener Unterordner':'Custom subfolder',
   'z. B. Weihnachten':'e.g. Christmas', 'Menü':'Menu', 'Schliessen':'Close', 'nur neue':'new only', 'Weiter':'Next',
-  '↗ In eigenem Fenster öffnen':'↗ Open in its own window', 'Alle auswählen':'Select all', 'Auswahl aufheben':'Deselect all',
+  'In eigenem Fenster öffnen':'Open in its own window', 'Alle auswählen':'Select all', 'Auswahl aufheben':'Deselect all',
   '{n} ausgewählt':'{n} selected', 'Erweitert':'Advanced', 'Übertragen':'Transfer', 'Übertragen ({n})':'Transfer ({n})',
   'Als eine TAF':'As one TAF', 'In Teile à 60 min':'In parts of 60 min', 'Kapitel für lange Dateien':'Chapters for long files',
   'Alle ausgewählten Hörbücher nacheinander in eine einzige TAF, in der Reihenfolge der Liste oben.':'All selected audiobooks one after another in a single TAF, in the order of the list above.',
@@ -370,8 +411,16 @@ const EN = {
   'Nur für Dateien ohne Kapitelmarken (z. B. eine lange MP3): etwa alle so viele Minuten ein Kapitel, geschnitten in einer Sprechpause. Leer = aus.':'Only for files without chapter marks (e.g. one long MP3): a chapter about every this many minutes, cut in a pause. Empty = off.',
   'Pausen suchen …':'finding pauses …', 'Bitte 3–120 min für die Kapitel angeben oder leer lassen.':'Please enter 3–120 min for chapters or leave it empty.',
   'Lange Hörbücher in mehrere TAFs von etwa 60 min aufteilen („Teil 01 von 12“), geschnitten an Datei- bzw. Kapitelgrenzen. Unter ca. 90 min bleibt es eine TAF.':'Split long audiobooks into several TAFs of about 60 min (“Part 01 of 12”), cut at file or chapter boundaries. Below about 90 min it stays one TAF.', 'Name der TAF':'Name of the TAF', 'Auswahl leeren':'Clear selection',
+  'Gespeicherte Zusammenstellungen':'Saved compilations', 'TeddyCloud-Bibliothek neu einlesen':'Rescan TeddyCloud library',
+  'Kein dauerhafter Speicher (Docker: Volume für /config einhängen): Die Listen gehen beim nächsten Neustart verloren.':'No persistent storage (Docker: mount a volume at /config): these lists are lost on the next restart.',
+  'Gespeichert wird nur die Titelliste. Nach dem Ändern entsteht beim Übertragen eine neue TAF; die bisherige bleibt in TeddyCloud, bis du sie dort löschst.':'Only the list of tracks is saved. After a change, transferring creates a new TAF; the previous one stays in TeddyCloud until you delete it there.',
+  'Noch keine. Beim Übertragen wird eine Zusammenstellung automatisch gespeichert.':'None yet. Compilations are saved automatically when you transfer them.',
+  'Die aktuelle Zusammenstellung ({n} Titel) ersetzen?':'Replace the current compilation ({n} tracks)?', 'Löschen':'Delete', '„{name}“ aus der Liste löschen? Die TAF in TeddyCloud bleibt.':'Delete “{name}” from the list? The TAF in TeddyCloud stays.',
+  'Speichern':'Save', 'Zusammenstellung gespeichert':'Compilation saved', '{t} und mehr':'{t} and more', 'Zuletzt benutzt':'Recently used',
+  'Wartende abbrechen':'Cancel waiting', 'wird vorbereitet …':'preparing …', 'abgebrochen':'cancelled', 'Lese Bibliothek …':'Reading library …', '{n} TAFs gefunden, {k} davon zugeordnet':'{n} TAFs found, {k} of them recognized',
+  'Listenansicht':'List view', 'Kachelansicht':'Grid view', 'teilweise in TC ({n}/{m})':'partially in TC ({n}/{m})', 'teilweise in TC ({n})':'partially in TC ({n})', 'Enthalten in: {t}':'Contained in: {t}',
   'Zusammenstellung':'Compilation', '+ Auswahl':'+ Selection', '♫ Titel auswählen und ordnen …':'♫ Choose and order tracks …',
-  '+ Weitere hinzufügen':'+ Add more', 'Am Griff ⠿ ziehen, um die Reihenfolge zu ändern. Entfernen betrifft nur diese Liste, nie die Originaldateien.':'Drag the handle ⠿ to change the order. Removing only affects this list, never the original files.',
+  '+ Weitere hinzufügen':'+ Add more', 'Am Griff ⠿ ziehen, um die Reihenfolge zu ändern. Das Kettenglied verbindet einen Titel mit dem davor zu einem Kapitel, auf der Box springt man dann nur zwischen Kapiteln. Entfernen betrifft nur diese Liste, nie die Originaldateien.':'Drag the handle ⠿ to change the order. The link icon joins a track with the one before it into one chapter; on the box you then skip between chapters. Removing only affects this list, never the original files.',
   'Alben oder einzelne Titel (Knopf „Titel“) auswählen, dann unten „+ Auswahl“ bzw. „Öffnen“.':'Select albums or single tracks (“Tracks” button), then “+ Selection” or “Open” at the bottom.',
   '{n} Titel hinzugefügt':'{n} tracks added', 'Keine neuen Titel.':'No new tracks.', 'Titel laden …':'Loading tracks …', 'Höchstens {n} Titel.':'At most {n} tracks.',
   'Verschieben: {t}':'Move: {t}', 'Bearbeiten':'Edit', 'ohne bekannte Dauer: {n}':'unknown duration: {n}', '{n} Titel nicht mehr verfügbar (Quelle entfernt)':'{n} tracks no longer available (source removed)',
@@ -400,7 +449,7 @@ const EN = {
   'Ordner ▸':'Folder ▸', 'Titel ▸':'Tracks ▸', 'in TC':'in TC', 'in Arbeit':'in progress',
   'Als eine TAF ({n})':'As one TAF ({n})',
   '‹ zurück':'‹ back', 'alle hinzufügen':'add all', 'Zur Zusammenstellung':'Add to compilation',
-  '{n} Titel':'{n} tracks', 'mehr als {n}':'more than {n}',
+  '{n} Titel':'{n} tracks', '{n} Kapitel':'{n} chapters', 'Mit dem Titel davor zu einem Kapitel verbinden':'Join with the previous track into one chapter', 'mehr als {n}':'more than {n}',
   'Bitte Unterordner angeben.':'Please enter a subfolder.', 'Bitte einen Namen für die TAF angeben.':'Please enter a name for the TAF.',
   'Nichts zu übertragen.':'Nothing to transfer.', '{n} Aufträge in der Warteschlange':'{n} jobs queued', 'In der Warteschlange: {t}':'Queued: {t}',
   '{t} – {n} Dateien → 1 TAF mit {max} Kapiteln oder {p} Teile':'{t} – {n} files → 1 TAF with {max} chapters or {p} parts',
@@ -432,10 +481,10 @@ function setLang(l){
 }
 const st = {mix:[], src:'abs', lib:null, libs:[], view:'all', page:0, total:0, items:[], sel:new Map(), present:new Set(), coll:null, q:'', max:99};
 const PAGE = 48;
-const ACTIVE = ['downloading','analyzing','preparing','uploading','encoding'];
-const FINAL = ['done','skipped','error'];
+const ACTIVE = ['starting','downloading','analyzing','preparing','uploading','encoding'];
+const FINAL = ['done','skipped','error','cancelled'];
 const fmtEta = s => s>=3600 ? `${Math.floor(s/3600)} h ${String(Math.floor(s%3600/60)).padStart(2,'0')} min` : `${Math.max(1,Math.round(s/60))} min`;
-const LABEL = {waiting:'wartend', downloading:'herunterladen', uploading:'hochladen', preparing:'vorbereiten (Kapitel schneiden/zusammenfügen) …', analyzing:'Pausen suchen …', retrying:'TeddyCloud abgebrochen – warte und versuche neu …', encoding:'umwandeln …', done:'fertig', skipped:'übersprungen (schon vorhanden)', error:'Fehler'};  // übersetzt bei der Anzeige
+const LABEL = {waiting:'wartend', starting:'wird vorbereitet …', cancelled:'abgebrochen', downloading:'herunterladen', uploading:'hochladen', preparing:'vorbereiten (Kapitel schneiden/zusammenfügen) …', analyzing:'Pausen suchen …', retrying:'TeddyCloud abgebrochen – warte und versuche neu …', encoding:'umwandeln …', done:'fertig', skipped:'übersprungen (schon vorhanden)', error:'Fehler'};  // übersetzt bei der Anzeige
 
 async function api(path, opt){
   const r = await fetch(path, opt);
@@ -510,7 +559,7 @@ async function selectSrc(src){
   for(const o of $('#sort').options) if(o.hasAttribute('data-abs')) o.hidden=nd;
   if(nd&&$('#sort').selectedOptions[0]?.hidden) $('#sort').value='media.metadata.title:0';
   st.autoText=(st.base?st.base+'/':'')+T(AUTO[src]);
-  $('#mode').options[0].textContent=T('Automatisch'); $('#autoHint').textContent=st.autoText;
+  $('#mode').options[0].textContent=T('Automatisch'); showDest();
   st.libs=[]; st.lib=null; st.items=[]; $('#grid').replaceChildren(); renderLibList(); libLabel();
   try{
     st.libs = await api(`${B()}/libraries`);
@@ -524,7 +573,8 @@ function selectLib(id){
   st.lib=id; store('lib_'+st.src,id);
   st.sel.clear(); $('#q').value=''; st.q=''; st.path='-';
   renderLibList(); libLabel();
-  showAll();
+  const tb=st.src==='fs'?'all':load('tab_'+st.src);  // zuletzt gewählte Ansicht dieser Quelle
+  if(tb==='sers') showSeries(); else if(tb==='cols') showCols(); else showAll();
 }
 function libObj(){return st.libs.find(l=>l.id===st.lib);}
 
@@ -617,6 +667,8 @@ async function openColl(id){
     st.items=d.items; st.total=d.items.length; render();
   }catch(e){msg(e.message);}
 }
+// Schlüssel wie library.item_key im Backend
+const itemKey = it => { const s=it.source||st.src; return s==='fs'?'fs:'+markOf(it):`${s}:${it.kind==='playlist'?'pl':''}:${it.id}`; };
 const markOf = it => it.mark||it.id.slice(0,8);
 const selectable = it => !(it.source==='fs'&&!it.item);
 function render(){
@@ -630,7 +682,7 @@ function render(){
     }
     if(onlyNew&&st.present.has(markOf(it))&&!st.sel.has(it.id)) continue;
     shown++;
-    const t=el('div','tile'); t.dataset.id=it.id; t.dataset.mark=markOf(it);
+    const t=el('div','tile'); t.dataset.id=it.id; t.dataset.mark=markOf(it); t.dataset.key=itemKey(it); t.dataset.files=it.files||'';
     t.append(coverEl(it.cover||(it.hasCover?`/api/cover/${it.id}`:null)));
     const m=el('div','meta');
     if(it.seq) m.append(el('div','ep',T('Folge {n}',{n:/^\d+$/.test(it.seq)?String(parseInt(it.seq,10)):it.seq})));
@@ -648,7 +700,7 @@ function render(){
     const ck=el('div','check'); ck.setAttribute('aria-hidden','true'); t.append(m, ck);
     if(it.files>st.max) t.append(el('span','badge warn',T('{n} Dateien',{n:it.files})));
     t.setAttribute('role','checkbox'); t.tabIndex=0;
-    t.onclick=()=>toggle(it); t.onkeydown=e=>{ if(e.key===' '||e.key==='Enter'){ e.preventDefault(); toggle(it);} };
+    t.onclick=e=>toggle(it,e.shiftKey); t.onkeydown=e=>{ if(e.key===' '||e.key==='Enter'){ e.preventDefault(); toggle(it,e.shiftKey);} };
     g.append(t);
   }
   $('#empty').hidden=shown>0; $('#empty').textContent=T('Nichts gefunden.');
@@ -660,9 +712,15 @@ function markTiles(){
   for(const t of document.querySelectorAll('.tile[data-id]')){
     const id=t.dataset.id, on=st.sel.has(id); t.classList.toggle('sel',on); t.setAttribute('aria-checked',on);
     const has=st.present.has(t.dataset.mark); t.classList.toggle('has',has);
-    const q=!has&&st.queued&&st.queued.has(t.dataset.mark);
+    const q=!has&&!!st.queued&&st.queued.has(t.dataset.mark);
+    // als Teil von Sammel-TAFs, Playlists oder Zusammenstellungen vorhanden?
+    const part=!has&&!q&&st.partial?st.partial[t.dataset.key]:null, total=part?part.total||Number(t.dataset.files)||0:0;
+    const all=part&&(part.n<0||total>0&&part.n>=total);
     let b=t.querySelector('.badge:not(.warn)');
-    if(has||q){ if(!b){b=el('span','badge'); t.append(b);} b.textContent=has?'✓ '+T('in TC'):'⏳ '+T('in Arbeit'); b.classList.toggle('q',q); }
+    if(has||q||part){ if(!b){b=el('span','badge'); t.append(b);}
+      b.textContent=has||all?'✓ '+T('in TC'):q?'⏳ '+T('in Arbeit'):total?T('teilweise in TC ({n}/{m})',{n:part.n,m:total}):T('teilweise in TC ({n})',{n:part.n});
+      b.title=part?T('Enthalten in: {t}',{t:part.tafs.map(tafStem).join(', ')}):'';
+      b.classList.toggle('q',q); b.classList.toggle('part',!!part&&!all); }
     else if(b) b.remove();
     // „in TC“: Tonie direkt an der Kachel zuweisen
     const paths=has&&!st.readonly&&st.tafs?st.tafs[t.dataset.mark]:null;
@@ -678,7 +736,7 @@ function markTiles(){
   $('#selDur').textContent=dur([...st.sel.values()].reduce((a,it)=>a+(it.duration||0),0));
   $('#bundleWrap').hidden=n<2; $('#editTracks').hidden=comp; $('#bundleName').hidden=!bundle; $('#partsWrap').hidden=bundle;
   $('#send').textContent=bundle?T('Als eine TAF ({n})',{n}):T('Übertragen ({n})',{n});
-  $('#autoHint').textContent=comp||bundle?(st.base?st.base+'/':'')+T('Sammlungen'):st.autoText;
+  showDest();
   $('#tonieRow').hidden=st.readonly||!(n===1||bundle); renderTonieRow();
   const order=[...st.sel.keys()];  // Reihenfolge der Sammel-TAF = Reihenfolge der Auswahl
   for(const t of document.querySelectorAll('.tile[data-id]')){
@@ -725,6 +783,7 @@ function renderSongs(songs, heading){
   for(const s of songs){
     const li=el('li'); const on=inComp(s); li.classList.toggle('in',on);
     const n=el('div','n'); n.append(el('span',null,s.title), el('small',null,tSub(s)));
+    if(s.in&&s.in.length) n.append(el('small','okc','✓ '+T('in TC')+': '+s.in.map(x=>tafStem(x+'.taf')).join(', ')));
     const b=el('button','add',on?'✓':'+'); b.title=T('Zur Zusammenstellung'); b.setAttribute('aria-label',T('Zur Zusammenstellung')+': '+s.title); b.setAttribute('aria-pressed',on);
     b.disabled=!!st.readonly;
     b.onclick=()=>{ inComp(s)?removeMix(s):addMix([s]); renderSongs(songs, heading); };
@@ -741,18 +800,61 @@ function addMix(list){  // schon enthaltene Titel nicht doppelt; -> Anzahl neuer
   renderMix(); return n;
 }
 function removeMix(s){ const k=tKey(s); st.mix=st.mix.filter(x=>tKey(x)!==k); renderMix(); }
-function saveComp(){ store('tb_comp', JSON.stringify({name:$('#mixName').value, tracks:st.mix})); }
+function saveComp(){ store('tb_comp', JSON.stringify({id:st.compId||null, name:$('#mixName').value, tracks:st.mix})); }
+// Auf dem Server ablegen: vorhandene (compId) überschreiben, sonst neu
+async function keepComp(){
+  const name=$('#mixName').value.trim(); if(!name||!st.mix.length) return;
+  st.compId=(await post('/api/compilations',{id:st.compId||null,name,tracks:st.mix})).id; saveComp();
+}
+async function openSaved(){
+  $('#menuSheet').close();
+  const ol=$('#savedList'); ol.replaceChildren(); ol.hidden=false;
+  try{
+    const d=await api('/api/compilations'); $('#savedWarn').hidden=d.persistent;
+    if(!d.items.length) ol.append(el('li',null,T('Noch keine. Beim Übertragen wird eine Zusammenstellung automatisch gespeichert.')));
+    for(const c of d.items){
+      const li=el('li'), n=el('div','n'), secs=c.tracks.reduce((a,x)=>a+(x.duration||0),0);
+      n.append(el('div',null,c.name), el('small',null,[T('{n} Titel',{n:c.tracks.length}),secs?dur(secs):'',c.present?'✓ '+T('in TC'):''].filter(Boolean).join(' · ')));
+      const o=el('button',null,T('Öffnen')); o.style.padding='0 12px';
+      o.onclick=()=>{
+        if(st.mix.length&&st.compId!==c.id&&!confirm(T('Die aktuelle Zusammenstellung ({n} Titel) ersetzen?',{n:st.mix.length}))) return;
+        st.mix=c.tracks.map(x=>({...x})); st.compId=c.id; $('#mixName').value=c.name; $('#savedSheet').close(); openComp();
+      };
+      const x=el('button',null,'✕'); x.setAttribute('aria-label',T('Löschen')+': '+c.name); x.hidden=!!st.readonly;
+      x.onclick=async()=>{
+        if(!confirm(T('„{name}“ aus der Liste löschen? Die TAF in TeddyCloud bleibt.',{name:c.name}))) return;
+        try{ await api('/api/compilations/'+c.id,{method:'DELETE'}); if(st.compId===c.id){ st.compId=null; saveComp(); } openSaved(); }catch(e){ msg(e.message); }
+      };
+      li.append(n,o,x); ol.append(li);
+    }
+  }catch(e){ ol.hidden=true; msg(e.message); return; }
+  sheet('#savedSheet');
+}
+// Namensvorschlag: gemeinsame Serie, gemeinsamer Interpret/Autor, gemeinsamer Titelanfang, sonst erster Titel
+function suggestName(arr){
+  if(!arr.length) return '';
+  const same=f=>{ const v=f(arr[0]); return v&&arr.every(x=>f(x)===v)?v:''; };
+  if(arr.length===1) return arr[0].title;
+  let pre=arr[0].title; for(const x of arr) while(!x.title.startsWith(pre)) pre=pre.slice(0,-1);
+  pre=pre.replace(/(^|[\s\-–:,(#.]+)(Folge|Episode|Teil|Part|Vol\.?|CD|Band)?[\s\-–:,(#.]*\d*$/i,'').trim();
+  return (same(x=>['abs','fs'].includes(x.source)?x.series:'')||same(x=>x.album)||same(x=>x.author||x.artist)||(pre.length>=4?pre:'')||T('{t} und mehr',{t:arr[0].title})).slice(0,120);
+}
+// nur leere oder selbst vorgeschlagene Namen ersetzen, nie etwas Eingetipptes
+function autoName(input, arr){
+  const s=suggestName(arr); if(!input.value.trim()||input.value===input.dataset.auto){ input.value=s; input.dataset.auto=s; }
+}
 function restoreComp(){
   try{
     const d=JSON.parse(load('tb_comp')||'null'); if(!d||!Array.isArray(d.tracks)) return;
     const ok=d.tracks.filter(x=>x&&typeof x.id==='string'&&st.srcs.includes(x.source));
-    st.mix=ok; $('#mixName').value=d.name||'';
+    st.mix=ok; st.compId=d.id||null; $('#mixName').value=d.name||'';
     if(ok.length<d.tracks.length) msg(T('{n} Titel nicht mehr verfügbar (Quelle entfernt)',{n:d.tracks.length-ok.length}));
   }catch(e){ /* egal */ }
 }
 function compSummary(){
   const total=st.mix.reduce((a,s)=>a+(s.duration||0),0), unk=st.mix.filter(s=>!s.duration).length;
-  return [T('{n} Titel',{n:st.mix.length}), total?dur(total):'', unk?T('ohne bekannte Dauer: {n}',{n:unk}):''].filter(Boolean).join(' · ');
+  const chs=st.mix.filter((s,i)=>!i||!s.join).length;
+  return [T('{n} Titel',{n:st.mix.length}), chs<st.mix.length?T('{n} Kapitel',{n:chs}):'', total?dur(total):'', unk?T('ohne bekannte Dauer: {n}',{n:unk}):''].filter(Boolean).join(' · ');
 }
 // Ausgewählte Alben/Hörspiele in ihre Titel auflösen und anhängen (in der Reihenfolge der Auswahl)
 async function selToComp(){
@@ -762,14 +864,15 @@ async function selToComp(){
   try{
     const found=[]; for(const it of arr) found.push(...(await loadTracks(it)).tracks);
     const n=addMix(found);
-    if(!$('#mixName').value.trim()&&arr.length===1) $('#mixName').value=arr[0].title;
-    saveComp(); st.sel.clear(); $('#bundle').checked=false; markTiles();
+    if(arr.length===1&&!$('#mixName').value.trim()) $('#mixName').value=$('#mixName').dataset.auto=arr[0].title;
+    else autoName($('#mixName'), st.mix);
+    saveComp(); st.sel.clear(); markTiles();
     msg(n?T('{n} Titel hinzugefügt',{n}):T('Keine neuen Titel.'), true);
     return true;
   }catch(e){ if($('#sendSheet').open) sendErr(e.message); msg(e.message); return false; }
   finally{ for(const b of btns) b.disabled=false; }
 }
-function openComp(){ $('#mixMsg').hidden=true; renderMix(); sheet('#mixSheet'); }
+function openComp(){ $('#mixMsg').hidden=true; if(!$('#mixName').value.trim()) autoName($('#mixName'), st.mix); renderMix(); sheet('#mixSheet'); }
 function moveBtns(arr, i, rerender){
   const up=el('button',null,'↑'), dn=el('button',null,'↓');
   up.setAttribute('aria-label',T('Nach oben')); dn.setAttribute('aria-label',T('Nach unten'));
@@ -783,31 +886,38 @@ function renderMix(){
   $('#mixInfo').textContent=compSummary();
   $('#compSum').textContent=compSummary()+(st.mix.length>st.max?' · '+T('mehr als {n}',{n:st.max}):'');
   const ol=$('#compList'); ol.replaceChildren(); ol.hidden=!st.mix.length;
+  let chap=0;
   st.mix.forEach((s,i)=>{
-    const li=el('li'); li.dataset.k=tKey(s);
+    const joined=i>0&&!!s.join; if(!joined) chap++;
+    const li=el('li',joined?'joined':null); li.dataset.k=tKey(s);
     const g=el('button','drag','⠿'); g.setAttribute('aria-label',T('Verschieben: {t}',{t:s.title}));
-    g.onpointerdown=e=>dragStart(e,li);
+    g.onpointerdown=e=>dragStart(e,li,$('#mixSheet .sb'),()=>{ const by=new Map(st.mix.map(s=>[tKey(s),s])); st.mix=[...ol.children].map(c=>by.get(c.dataset.k)); renderMix(); });
     g.onkeydown=e=>{ const d=e.key==='ArrowUp'?-1:e.key==='ArrowDown'?1:0, j=i+d; if(!d||j<0||j>=st.mix.length) return;
       e.preventDefault(); [st.mix[i],st.mix[j]]=[st.mix[j],st.mix[i]]; renderMix(); ol.children[j].querySelector('.drag').focus(); };
     const n=el('div','n'); n.append(el('div',null,s.title), el('small',null,tSub(s)));
     const x=el('button',null,'✕'); x.setAttribute('aria-label',T('Entfernen')+': '+s.title);
     x.onclick=()=>{ const y=$('#mixSheet .sb').scrollTop; removeMix(s); $('#mixSheet .sb').scrollTop=y; };
-    li.append(g, el('span','no',String(i+1)), n, x); ol.append(li);
+    // Verbinden: dieser Titel kommt ins selbe Kapitel wie der vorherige (ein Kapitel = ein Sprung auf der Box)
+    const jn=el('button','join'); jn.innerHTML='<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7"/><path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/></svg>'; jn.disabled=i===0;
+    jn.setAttribute('aria-pressed',String(joined)); jn.title=T('Mit dem Titel davor zu einem Kapitel verbinden');
+    jn.setAttribute('aria-label',T('Mit dem Titel davor zu einem Kapitel verbinden')+': '+s.title);
+    jn.onclick=()=>{ const y=$('#mixSheet .sb').scrollTop; s.join=!joined; renderMix(); $('#mixSheet .sb').scrollTop=y; };
+    li.append(g, el('span','no',joined?'↳':String(chap)), n, jn, x); ol.append(li);
   });
-  $('#mixSend').disabled=!st.mix.length||st.readonly;
+  $('#mixSend').disabled=$('#mixSave').disabled=!st.mix.length||st.readonly;
   saveComp();
 }
 // Ziehen: die *anderen* Zeilen wandern um die gezogene herum. Die gezogene bleibt im DOM stehen, sonst
 // verlöre der Browser beim Umhängen den Finger (Pointer-Capture).
-function dragStart(e, li){
+function dragStart(e, li, box, done){
   if(e.button>0) return;
   e.preventDefault();
-  const box=$('#mixSheet .sb'), grip=e.currentTarget, id=e.pointerId; let y=e.clientY, raf=0;
+  const grip=e.currentTarget, id=e.pointerId; let y=e.clientY, raf=0;
   grip.setPointerCapture(id); li.classList.add('moving');
   const place=()=>{
     for(let p; (p=li.previousElementSibling); ){ const r=p.getBoundingClientRect(); if(y<r.top+r.height/2) li.after(p); else break; }
     for(let n; (n=li.nextElementSibling); ){ const r=n.getBoundingClientRect(); if(y>r.top+r.height/2) li.before(n); else break; }
-    [...li.parentNode.children].forEach((c,i)=>{ c.querySelector('.no').textContent=i+1; });
+    [...li.parentNode.children].forEach((c,i)=>{ const no=c.querySelector('.no'); if(no) no.textContent=i+1; });
   };
   const tick=()=>{  // am Rand der Liste weiterscrollen
     const r=box.getBoundingClientRect(), edge=56, up=r.top+edge-y, dn=y-(r.bottom-edge), v=up>0?-up:dn>0?dn:0;
@@ -818,16 +928,23 @@ function dragStart(e, li){
   const end=ev=>{
     if(ev.pointerId!==id) return;
     cancelAnimationFrame(raf); grip.removeEventListener('pointermove',move); grip.removeEventListener('pointerup',end); grip.removeEventListener('pointercancel',end);
-    const by=new Map(st.mix.map(s=>[tKey(s),s])), t0=box.scrollTop;
-    st.mix=[...li.parentNode.children].map(c=>by.get(c.dataset.k)); renderMix(); box.scrollTop=t0;
+    li.classList.remove('moving'); const t0=box.scrollTop; done(); box.scrollTop=t0;
   };
   grip.addEventListener('pointermove',move); grip.addEventListener('pointerup',end); grip.addEventListener('pointercancel',end);
   raf=requestAnimationFrame(tick);
 }
-function toggle(it){ st.sel.has(it.id)?st.sel.delete(it.id):st.sel.set(it.id,{...it,source:st.src,lib:st.lib}); markTiles(); }
+const tafStem = p => p.split('/').pop().replace(/\.taf$/i,'').replace(/ \[[^\[\]]{8}(-\d+)?\]$/,'');
+// Umschalt-Klick: alles zwischen dem zuletzt angeklickten und diesem Eintrag auswählen
+function toggle(it, range){
+  const vis=visibleItems(), a=vis.findIndex(x=>x.id===st.last), b=vis.findIndex(x=>x.id===it.id);
+  const add=x=>{ if(!st.sel.has(x.id)) st.sel.set(x.id,{...x,source:st.src,lib:st.lib}); };
+  if(range&&a>=0&&b>=0&&a!==b){ for(let i=a; i!==b; i+=a<b?1:-1) add(vis[i]); add(it); }
+  else if(st.sel.has(it.id)) st.sel.delete(it.id); else add(it);
+  st.last=it.id; markTiles();
+}
 
 async function refreshPresent(){
-  try{ const d=await api('/api/present'); st.present=new Set(d.ids); st.tafs=d.tafs||{}; }
+  try{ const d=await api('/api/present'); st.present=new Set(d.ids); st.tafs=d.tafs||{}; st.partial=d.partial||{}; }
   catch(e){ msg(e.message); }
   if($('#onlyNew').checked) render(); else markTiles();
 }
@@ -878,19 +995,38 @@ function openSend(comp){
   st.sendComp=comp===true; markTiles();
   $('#sendMsg').hidden=true; $('#send').disabled=st.readonly;
   $('#adv').open=$('#parts').checked||!!$('#chapMin').value.trim();
+  autoName($('#bundleName'), [...st.sel.values()]);
   renderSelList(); sheet('#sendSheet');
+}
+// Zuletzt benutzte Unterordner im Auswahlfeld, das letzte Ziel ist vorgewählt
+function recentDirs(){ try{ return JSON.parse(load('tb_dirs')||'[]').filter(x=>typeof x==='string'&&x).slice(0,8); }catch(e){ return []; } }
+function rememberDest(dir){
+  if(dir) store('tb_dirs', JSON.stringify([dir,...recentDirs().filter(x=>x!==dir)].slice(0,8)));
+  store('tb_dest', dir||''); renderDest();
+}
+function renderDest(){
+  const m=$('#mode'), dirs=recentDirs(), last=load('tb_dest')||''; m.querySelector('optgroup')?.remove();
+  if(dirs.length){ const g=el('optgroup'); g.label=T('Zuletzt benutzt'); for(const d of dirs){ const o=el('option',null,d); o.value='r:'+d; g.append(o); } m.append(g); }
+  m.value=last&&dirs.includes(last)?'r:'+last:'auto'; destChanged();
+}
+function destChanged(focus){
+  const v=$('#mode').value, c=v==='custom'; $('#customWrap').hidden=!c; $('#autoHint').hidden=c; showDest(); if(c&&focus) $('#folder').focus();
+}
+function showDest(){  // Hinweis unter dem Auswahlfeld
+  const v=$('#mode').value, b=st.base?st.base+'/':'', coll=st.sendComp||st.sel.size>=2&&$('#bundle').checked;
+  $('#autoHint').textContent=v.startsWith('r:')?b+v.slice(2):coll?b+T('Sammlungen'):st.autoText;
 }
 function sendErr(t, focus){ const m=$('#sendMsg'); m.textContent=t; m.hidden=false; if(focus){ if(focus.closest('details')) focus.closest('details').open=true; focus.focus(); } }
 async function send(){
   const comp=!!st.sendComp;
   if(!(comp?st.mix:[...st.sel]).length) return;
   $('#sendMsg').hidden=true;
-  const custom=$('#mode').value==='custom';
-  const subfolder=custom?$('#folder').value.trim():null;
+  const mode=$('#mode').value, custom=mode==='custom';
+  const subfolder=custom?$('#folder').value.trim():mode.startsWith('r:')?mode.slice(2):null;
   if(custom&&!subfolder) return sendErr(T('Bitte Unterordner angeben.'), $('#folder'));
   let items=[...st.sel.values()].map(it=>({id:it.id,title:it.title,files:it.files,source:it.source||'abs',lib:it.lib,kind:it.kind||'album'}));
   if(comp) items=[{id:'custom',title:$('#mixName').value.trim(),files:st.mix.length,source:'mix',kind:'tracks',
-    tracks:st.mix.map(({source,lib,id,track,title})=>({source,lib,id,track,title:title.slice(0,500)}))}];
+    tracks:st.mix.map(({source,lib,id,track,title,join},i)=>({source,lib,id,track,title:title.slice(0,500),join:!!(i&&join)}))}];
   const bundle=items.length>=2&&$('#bundle').checked?$('#bundleName').value.trim():null;
   if(items.length>=2&&$('#bundle').checked&&!bundle) return sendErr(T('Bitte einen Namen für die TAF angeben.'), $('#bundleName'));
   const cm=$('#chapMin').value.trim(), chapter_min=cm?Number(cm):0;
@@ -910,17 +1046,19 @@ async function send(){
   $('#send').disabled=true;
   try{ await post('/api/jobs',{subfolder,items,bundle,chapter_min,tonie});
        if(tonie) st.sendTonie=null;
+       rememberDest(subfolder);
+       if(comp) try{ await keepComp(); }catch(e){ /* übertragen wird trotzdem */ }
        $('#sendSheet').close();
        msg(bundle?T('In der Warteschlange: {t}',{t:bundle}):items.length>1?T('{n} Aufträge in der Warteschlange',{n:items.length}):T('In der Warteschlange: {t}',{t:items[0].title}), true);
-       if(comp){ st.mix=[]; $('#mixName').value=''; st.sendComp=false; renderMix();
+       if(comp){ st.mix=[]; st.compId=null; $('#mixName').value=''; st.sendComp=false; renderMix();
          if(!$('#songs').hidden) for(const li of $('#songs').querySelectorAll('li.in')){ li.classList.remove('in'); li.querySelector('.add').textContent='+'; } }
-       else { $('#bundle').checked=false; $('#bundleName').value=''; st.sel.clear(); }
+       else { $('#bundleName').value=''; st.sel.clear(); }
        markTiles(); poll(); }
   catch(e){ sendErr(e.message); }
   finally{ $('#send').disabled=false; }
 }
 
-function partNo(p){ const m=/\[[^\[\]\/]{8}-(\d{1,2})\]\.taf$/i.exec(p); return m?Number(m[1]):0; }
+function partNo(p){ const m=/\[[^\[\]\/]{8}-(\d{1,2})\]\.taf$/i.exec(p)||/ - (?:Teil|Part) (\d{1,2}) (?:von|of) \d{1,2}\.taf$/i.exec(p); return m?Number(m[1]):0; }
 function srcLabel(s){ return !s ? T('Original-Inhalt (Tonie)') : s.startsWith('lib://') ? s.slice(6) : s; }
 const tn={path:null, job:null, list:[], pick:null, cb:null};
 function tnTarget(){ return tn.cb ? T('„{title}“, sobald fertig',{title:sendTitle()}) : tn.job ? T('„{title}“, sobald fertig (bei Teilen: Teil 1)',{title:tn.job.title}) : tn.path; }
@@ -978,18 +1116,23 @@ $('#tcBack').onclick=()=>{ tonieStep(false); renderTonies(); };
 $('#tcOk').onclick=assignTonie;
 
 let pollTimer;
+async function sendOrder(ids){ try{ await post('/api/jobs/order',{ids}); }catch(e){ msg(e.message); } poll(); }
+async function cancelJobs(ids){ for(const id of ids){ try{ await api(`/api/jobs/${id}/cancel`,{method:'POST'}); }catch(e){ msg(e.message); } } poll(); }
+$('#cancelAll').onclick=()=>cancelJobs([...document.querySelectorAll('#waitList .job')].map(x=>Number(x.dataset.id)));
 async function poll(){
   clearTimeout(pollTimer);
   let active=false;
   try{
     const jobs=await api('/api/jobs');
+    if(st.dragging){ pollTimer=setTimeout(poll,1000); return; }
     const box=$('#jobs'); box.replaceChildren();
     if(!jobs.length) box.append(el('div','qempty',T('Keine Aufträge.')));
     // Laufende zuerst, dann wartende in Reihenfolge, dann erledigte (neueste zuerst)
     const rank=j=>FINAL.includes(j.state)?2:j.state==='waiting'?1:0;
-    const sorted=jobs.slice().sort((a,b)=>rank(a)-rank(b)||(rank(a)===2?(b.finished||0)-(a.finished||0):a.id-b.id));
+    const sorted=jobs.slice().sort((a,b)=>rank(a)-rank(b)||(rank(a)===2?(b.finished||0)-(a.finished||0):0));  // wartende: Reihenfolge vom Server
+    const nwait=jobs.filter(j=>j.state==='waiting').length; let wait=null;
     for(const j of sorted){
-      const d=el('div','job '+j.state);
+      const row=el('div','job '+j.state), w=j.state==='waiting'&&!st.readonly, d=w?el('div','n'):row;
       d.append(el('div','t',j.title));
       let s=T(LABEL[j.state]||j.state);
       if((j.state==='downloading'||j.state==='uploading')&&j.m) s+=` ${j.n}/${j.m}`;
@@ -1029,8 +1172,23 @@ async function poll(){
           b.onclick=()=>openTonie(p); a.append(b); });
         d.append(a);
       }
-      box.append(d);
+      if(w){
+        if(!wait){ wait=el('div'); wait.id='waitList'; box.append(wait); }
+        row.dataset.id=j.id;
+        if(nwait>1){
+          const g=el('button','drag','⠿'); g.setAttribute('aria-label',T('Verschieben: {t}',{t:j.title}));
+          const list=wait, order=()=>sendOrder([...list.children].map(c=>Number(c.dataset.id)));
+          g.onpointerdown=e=>{ st.dragging=true; dragStart(e,row,box,()=>{ st.dragging=false; order(); }); };
+          g.onkeydown=e=>{ const o=e.key==='ArrowUp'?row.previousElementSibling:e.key==='ArrowDown'?row.nextElementSibling:null; if(!o) return;
+            e.preventDefault(); e.key==='ArrowUp'?row.after(o):row.before(o); st.focusJob=j.id; order(); };
+          row.append(g);
+        }
+        const x=el('button',null,'✕'); x.title=T('Abbrechen'); x.setAttribute('aria-label',T('Abbrechen')+': '+j.title);
+        x.onclick=()=>cancelJobs([j.id]); row.append(d,x); wait.append(row);
+      } else box.append(row);
     }
+    if(st.focusJob){ wait?.querySelector(`[data-id="${st.focusJob}"] .drag`)?.focus(); st.focusJob=null; }
+    $('#cancelAll').hidden=nwait<2||st.readonly;
     const open=jobs.filter(j=>!FINAL.includes(j.state)).length;
     active=open>0;
     st.queued=new Set(jobs.filter(j=>!FINAL.includes(j.state)).map(j=>j.mark));
@@ -1056,33 +1214,48 @@ $('#libBtn').onclick=()=>{ renderLibList(); sheet('#libSheet'); };
 for(const b of document.querySelectorAll('#srcTabs button')) b.onclick=()=>{ if(b.dataset.src!==st.src) selectSrc(b.dataset.src); };
 $('#menuBtn').onclick=()=>sheet('#menuSheet');
 $('#qBtn').onclick=()=>{ poll(); sheet('#queueSheet'); };
-$('#tAll').onclick=()=>{$('#q').value='';st.q='';st.path='-';showAll();};
-$('#tSer').onclick=()=>{$('#q').value='';st.q='';showSeries();};
-$('#tCol').onclick=()=>{$('#q').value='';st.q='';showCols();};
+$('#tAll').onclick=()=>{store('tab_'+st.src,'all'); $('#q').value='';st.q='';st.path='-';showAll();};
+$('#tSer').onclick=()=>{store('tab_'+st.src,'sers'); $('#q').value='';st.q='';showSeries();};
+$('#tCol').onclick=()=>{store('tab_'+st.src,'cols'); $('#q').value='';st.q='';showCols();};
 $('#onlyNew').onchange=()=>{ store('tb_only_new',$('#onlyNew').checked?'1':'0'); render(); };
 $('#onlyNew').checked=load('tb_only_new')==='1';
 $('#sort').onchange=e=>{store('sort',e.target.value); $('#q').value=''; st.q=''; showAll();};
 $('#more').onclick=()=>{st.page++; loadPage();};
 let qTimer; $('#q').oninput=e=>{clearTimeout(qTimer); qTimer=setTimeout(()=>search(e.target.value.trim()),350);};
 $('#q').onkeydown=e=>{ if(e.key==='Enter') e.target.blur(); };  // Tastatur auf dem Handy schliessen
-$('#bundle').onchange=()=>{markTiles(); if($('#bundle').checked) $('#bundleName').focus();};
+$('#bundle').checked=load('tb_bundle')==='1';  // gilt als Voreinstellung, bis man es wieder ändert
+$('#bundle').onchange=()=>{ store('tb_bundle',$('#bundle').checked?'1':'0'); autoName($('#bundleName'), [...st.sel.values()]); markTiles(); };
 $('#parts').checked=load('tb_parts')==='1';
 $('#chapMin').value=load('tb_chap_min')||'';
 $('#chapMin').onchange=()=>store('tb_chap_min',$('#chapMin').value.trim());
 $('#parts').onchange=()=>store('tb_parts',$('#parts').checked?'1':'0');
-$('#mode').onchange=e=>{ const c=e.target.value==='custom'; $('#customWrap').hidden=!c; $('#autoHint').hidden=c; if(c) $('#folder').focus(); };
+$('#mode').onchange=()=>destChanged(true);
 $('#next').onclick=()=>openSend(false);
 $('#editTracks').onclick=async()=>{ if(await selToComp()){ $('#sendSheet').close(); openComp(); } };
 $('#mixSel').onclick=selToComp;
 $('#send').onclick=send;
 $('#mixOpen').onclick=openComp;
 $('#mixName').oninput=saveComp;
+$('#mixSave').onclick=async()=>{
+  const m=$('#mixMsg'); m.hidden=true;
+  if(!$('#mixName').value.trim()){ m.textContent=T('Bitte einen Namen für die TAF angeben.'); m.hidden=false; $('#mixName').focus(); return; }
+  try{ await keepComp(); msg(T('Zusammenstellung gespeichert'), true); $('#mixSheet').close(); }catch(e){ m.textContent=e.message; m.hidden=false; }
+};
+$('#savedBtn').onclick=openSaved;
+$('#rescanBtn').onclick=async()=>{
+  $('#menuSheet').close(); msg(T('Lese Bibliothek …'), true);
+  try{ const d=await api('/api/present/rescan',{method:'POST'}); await refreshPresent(); msg(T('{n} TAFs gefunden, {k} davon zugeordnet',{n:d.tafs,k:d.known}), true); }catch(e){ msg(e.message); }
+};
+const ICONS={grid:'<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>', list:'<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 6h13M8 12h13M8 18h13"/><circle cx="3.5" cy="6" r="1"/><circle cx="3.5" cy="12" r="1"/><circle cx="3.5" cy="18" r="1"/></svg>'};
+function setLayout(rows){ $('#grid').classList.toggle('rows',rows); const b=$('#layout'), l=T(rows?'Kachelansicht':'Listenansicht'); b.innerHTML=rows?ICONS.grid:ICONS.list; b.title=l; b.setAttribute('aria-label',l); }
+$('#layout').onclick=()=>{ const r=!$('#grid').classList.contains('rows'); store('tb_layout',r?'rows':'grid'); setLayout(r); };
+setLayout(load('tb_layout')==='rows');
 $('#mixSend').onclick=()=>{
   if(!$('#mixName').value.trim()){ const m=$('#mixMsg'); m.textContent=T('Bitte einen Namen für die TAF angeben.'); m.hidden=false; $('#mixName').focus(); return; }
   $('#mixSheet').close(); openSend(true);
 };
 $('#compAdd').onclick=()=>{ $('#mixSheet').close(); msg(T('Alben oder einzelne Titel (Knopf „Titel“) auswählen, dann unten „+ Auswahl“ bzw. „Öffnen“.'), true); };
-$('#mixClear').onclick=()=>{ st.mix=[]; $('#mixName').value=''; renderMix(); $('#mixSheet').close(); };
+$('#mixClear').onclick=()=>{ st.mix=[]; st.compId=null; $('#mixName').value=''; renderMix(); $('#mixSheet').close(); };
 $('#sendSheet').addEventListener('close',()=>{ if(st.sendComp){ st.sendComp=false; markTiles(); } });
 $('#none').onclick=()=>{st.sel.clear(); markTiles();};
 $('#clr').onclick=async()=>{await api('/api/jobs/clear',{method:'POST'}); poll();};
@@ -1090,6 +1263,7 @@ if(EMB){ $('#ownWin').hidden=false; $('#ownWinA').href=location.origin+'/'; }
 $('#langSel').value=LANG; $('#langWrap').hidden=LANG_FIXED;
 $('#langSel').onchange=e=>setLang(e.target.value);
 translateDom(document.body);
+renderDest();
 init();
 </script>
 </body>

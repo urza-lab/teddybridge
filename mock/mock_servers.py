@@ -328,26 +328,31 @@ class TcHandler(Base):
             self.send_response(200); self.send_header("Content-Type", "image/png")
             self.send_header("Content-Length", str(len(data))); self.end_headers(); self.wfile.write(data)
             return
+        if u.path == "/api/fileIndexV2" and NO_V2:
+            return self.send(404, "Not Found")
         if u.path == "/api/fileIndexV2":
             if not self._lib(q):
                 return
-            d = self._resolve(q.get("path", ""))
+            d = self._resolve(q.get("path", "").encode()[:127].decode(errors="ignore"))  # wie die echte: Puffer von 128 Bytes
+            if not os.path.isdir(d) or "UNLESBAR" in d:  # wie die echte: Verbindung ohne Antwort getrennt
+                self.close_connection = True
+                return
             files = []
-            for n in sorted(os.listdir(d)) if os.path.isdir(d) else []:
+            for n in sorted(os.listdir(d)):
                 fp = os.path.join(d, n)
                 e = {"name": n, "isDir": os.path.isdir(fp)}
                 if n.endswith(".taf") and os.path.isfile(fp):
                     lines = open(fp).read().splitlines()
                     if lines and lines[0] == "FAKE-TAF":
                         k = len(lines) - 1
-                        e["tafHeader"] = {"valid": True, "lengthSeconds": 60 * k, "trackSeconds": [1 + 60 * i for i in range(k)]}
+                        e["tafHeader"] = {"valid": True, "sha1Hash": hashlib.sha1("\n".join(lines).encode()).hexdigest(), "lengthSeconds": 60 * k, "trackSeconds": [1 + 60 * i for i in range(k)]}
                 files.append(e)
             return self.send(200, {"files": files})
         if u.path == "/api/fileIndex":
             if not self._lib(q):
                 return
-            d = self._resolve(q.get("path", ""))
-            if not os.path.isdir(d):  # wie die echte TeddyCloud: 200 mit leerer Liste
+            d = self._resolve(q.get("path", "").encode()[:127].decode(errors="ignore"))  # wie die echte: Puffer von 128 Bytes
+            if not os.path.isdir(d) or "UNLESBAR" in d:  # wie die echte TeddyCloud: 200 mit leerer Liste
                 return self.send(200, {"files": []})
             files = [{"name": "..", "date": 0, "size": 0, "isDirectory": True}]
             for n in sorted(os.listdir(d)):
@@ -675,6 +680,9 @@ class NdHandler(Base):
         return self._fail(0, f"unknown method {m}")
 
 
+NO_V2 = False  # --tc-old: TeddyCloud ohne fileIndexV2
+
+
 # ---------------------------------------------------------------- Plex
 
 PLEX_TOKEN = "plextoken-Geheim42"
@@ -811,6 +819,7 @@ def main():
     ap.add_argument("--abs-port", type=int, default=13378)
     ap.add_argument("--tc-port", type=int, default=8088)
     ap.add_argument("--nd-port", type=int, default=4533)
+    ap.add_argument("--tc-old", action="store_true", help="TeddyCloud ohne fileIndexV2")
     ap.add_argument("--plex-port", type=int, default=0, help="0 = kein Plex-Mock")
     ap.add_argument("--encode-delay", type=float, default=0.5)
     ap.add_argument("--upload-delay", type=float, default=0.0)
@@ -847,6 +856,8 @@ def main():
     serve(AbsHandler, a.abs_port)
     serve(TcHandler, a.tc_port)
     serve(NdHandler, a.nd_port)
+    global NO_V2
+    NO_V2 = a.tc_old
     if a.plex_port:
         serve(PlexHandler, a.plex_port)
     print(f"ABS-Mock :{a.abs_port}  TC-Mock :{a.tc_port}  ND-Mock :{a.nd_port}  Bibliothek {root}", flush=True)

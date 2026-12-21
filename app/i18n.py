@@ -57,6 +57,7 @@ EN = {
     # --- HTTP/API
     "Anmeldung erforderlich": "Login required",
     "Audiobookshelf ist nicht konfiguriert": "Audiobookshelf is not configured",
+    "Zielordner zu lang für TeddyCloud (höchstens {n} Bytes)": "Destination folder too long for TeddyCloud (at most {n} bytes)",
     "Navidrome Download: leere Datei": "Navidrome download: empty file",
     "Navidrome ist nicht konfiguriert": "Navidrome is not configured",
     "Dateiquelle ist nicht konfiguriert": "File source is not configured",
@@ -222,6 +223,13 @@ EN = {
     "Kapitel lesen": "reading chapters",
     "Kapitel schneiden": "cutting chapters",
     "Zusammenfügen": "merging",
+    "{clean} - Teil {k} von {n}.taf": "{clean} - Part {k} of {n}.taf",
+    "Audio-Hash nicht lesbar: teddybridge erkennt diese TAF später nicht als schon übertragen":
+        "audio hash not readable: teddybridge will not recognize this TAF as already transferred later",
+    "Auftrag läuft schon oder ist abgeschlossen": "job is already running or finished",
+    "Nur-Lese-Modus: Speichern ist deaktiviert": "read-only mode: saving is disabled",
+    "Zu viele gespeicherte Zusammenstellungen – bitte alte löschen": "too many saved compilations – please delete old ones",
+    "Zusammenstellung nicht gefunden": "compilation not found",
     "Plex ist nicht konfiguriert": "Plex is not configured",
     "Plex {what}: Verbindungsfehler ({name})": "Plex {what}: connection error ({name})",
     "Plex {what}: unerwartete Antwort": "Plex {what}: unexpected response",

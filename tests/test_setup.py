@@ -177,14 +177,12 @@ def main():
         check(r.status_code == 403, "Speichern mit falschem Passwort abgelehnt")
         ui.post("/api/jobs", json={"items": [{"id": "aaaa1111-0000-4000-8000-000000000001"}]})
         r = ui.post("/api/settings/save", json={**change, "currentPass": UI_PW})
-        check(r.status_code == 409, f"Speichern während einer Übertragung abgelehnt ({r.status_code})")
-        for _ in range(100):
-            if all(j["state"] in ("done", "skipped", "error") for j in ui.get("/api/jobs").json()):
-                break
-            time.sleep(0.2)
+        check(r.status_code == 409 and r.json().get("busy") == 1, f"Speichern während einer Übertragung abgelehnt, mit Anzahl ({r.status_code} {r.text[:80]})")
+        r = ui.post("/api/settings/save", json={**change, "currentPass": "falsch", "force": True})
+        check(r.status_code == 403, "„trotzdem“ ersetzt das Passwort nicht")
         boot = ui.get("/api/settings/ping").json()["boot"]
-        r = ui.post("/api/settings/save", json={**change, "currentPass": UI_PW})
-        check(r.status_code == 200, f"Änderung gespeichert ({r.text[:100]})")
+        r = ui.post("/api/settings/save", json={**change, "currentPass": UI_PW, "force": True})
+        check(r.status_code == 200, f"ausdrücklich „trotzdem speichern“: gespeichert ({r.text[:100]})")
         end = time.time() + 30
         while time.time() < end:
             try:

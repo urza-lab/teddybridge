@@ -18,6 +18,7 @@ from . import chapters
 from .clients import ApiError
 from .fs import shown
 from .i18n import t
+from .library import item_key
 from .plex import part, track_artist, track_chapters
 
 
@@ -32,9 +33,18 @@ def nd_order(album):
     return [s for _, s in songs]
 
 
+def nd_ref(s):
+    """(Schlüssel des Albums, Titel) eines Navidrome-Titels"""
+    return item_key("nd", None, s.get("albumId") or "?"), s["id"]
+
+
+def plex_ref(s):
+    return item_key("plex", None, s.get("parentRatingKey") or "?"), str(s["ratingKey"])
+
+
 def public(tr):
     """Titel ohne die internen Teile, für den Browser."""
-    return {k: v for k, v in tr.items() if k != "piece"}
+    return {k: v for k, v in tr.items() if k not in ("piece", "ref", "total")}
 
 
 class Tracks:
@@ -61,6 +71,8 @@ class Tracks:
             if not tr:
                 raise ApiError(t("Titel „{title}“ nicht mehr gefunden – bitte aus der Zusammenstellung entfernen "
                                  "und neu hinzufügen", title=r.get("title") or r["id"]))
+            if not tr.get("total") and r["source"] in ("abs", "fs"):
+                tr["total"] = len(cache[key])
             out.append(tr)
         return out
 
@@ -80,9 +92,12 @@ class Tracks:
 
     # ---------- gemeinsam
 
-    def _entry(self, source, lib, item_id, track, title, artist, album, f, start=None, end=None, dur=0):
+    def _entry(self, source, lib, item_id, track, title, artist, album, f, start=None, end=None, dur=0, ref=None):
+        """ref: (Schlüssel des Albums, Titel darin) für „teilweise in TC“"""
+        if not ref:
+            ref = (item_key(source, lib, item_id, mark=self.fs.mark(lib, item_id) if source == "fs" else None), track)
         return {"source": source, "lib": lib, "id": item_id, "track": track, "title": title, "artist": artist,
-                "album": album, "duration": round(dur or 0, 3),
+                "album": album, "duration": round(dur or 0, 3), "ref": ref, "total": None,
                 "piece": {"f": f, "start": start, "end": end, "dur": dur or 0, "book": 0}}
 
     def _chapters(self, chs, f, total, make):
@@ -129,7 +144,8 @@ class Tracks:
         sid, size = s["id"], s.get("size")
         f = {"ext": s.get("suffix") or "", "dur": s.get("duration") or 0, "size": size or 0, "name": s.get("title") or "",
              "fetch": lambda path: self.nd.download(sid, path, size)}
-        return self._entry("nd", None, sid, "", s.get("title") or "", s.get("artist") or "", s.get("album") or "", f, dur=f["dur"])
+        return self._entry("nd", None, sid, "", s.get("title") or "", s.get("artist") or "", s.get("album") or "", f, dur=f["dur"],
+                           ref=nd_ref(s))
 
     def _nd(self, lib, item_id, kind):
         if kind == "playlist":
@@ -147,11 +163,15 @@ class Tracks:
 
     def _plex_track(self, s, f):
         return self._entry("plex", None, str(s["ratingKey"]), "", s.get("title") or "", track_artist(s), s.get("parentTitle") or "",
-                           f, dur=f["dur"])
+                           f, dur=f["dur"], ref=plex_ref(s))
 
     def _plex_chapters(self, s, f):
-        return self._chapters(track_chapters(s), f, f["dur"], lambda n, title, a, e, d: self._entry(
-            "plex", None, str(s["ratingKey"]), f"c{n}", title, track_artist(s), s.get("parentTitle") or s.get("title") or "", f, a, e, d))
+        out = self._chapters(track_chapters(s), f, f["dur"], lambda n, title, a, e, d: self._entry(
+            "plex", None, str(s["ratingKey"]), f"c{n}", title, track_artist(s), s.get("parentTitle") or s.get("title") or "", f, a, e, d,
+            ref=(plex_ref(s)[0], f"c{n}")))
+        for x in out or []:
+            x["total"] = len(out)
+        return out
 
     def _plex(self, lib, item_id, kind):
         if kind == "playlist":

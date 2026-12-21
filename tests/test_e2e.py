@@ -51,7 +51,7 @@ def wait_http(url):
 def wait_jobs(c, n):
     for _ in range(300):
         jobs = c.get("/api/jobs").json()
-        if len(jobs) >= n and all(j["state"] in ("done", "skipped", "error") for j in jobs):
+        if len(jobs) >= n and all(j["state"] in ("done", "skipped", "error", "cancelled") for j in jobs):
             return jobs
         time.sleep(0.2)
     raise SystemExit("Warteschlange wird nicht fertig: " + str(c.get("/api/jobs").json()))
@@ -351,7 +351,7 @@ print("RESULT" + json.dumps(out))
         r = c.get(f"/api/cover/{A}")
         check(r.status_code == 200 and r.headers["content-type"] == "image/png" and r.content[:4] == b"\x89PNG", "Cover über Backend")
         check(c.get("/api/cover/..%2F..%2Fetc").status_code in (404, 422, 502), "Cover-ID wird validiert")
-        check(c.get("/api/present").json() == {"base": BASE, "ids": [], "tafs": {}}, "Status bei leerer Bibliothek")
+        check(c.get("/api/present").json() == {"base": BASE, "ids": [], "tafs": {}, "partial": {}}, "Status bei leerer Bibliothek")
         check(c.post("/api/jobs", json={"subfolder": "../x", "items": [{"id": A}]}).status_code == 502, "'..' im Unterordner abgelehnt")
         check(c.post("/api/jobs", json={"subfolder": "x/_src_1", "items": [{"id": A}]}).status_code == 502, "_src_ als Unterordner abgelehnt")
 
@@ -1091,7 +1091,7 @@ def run(body):
     r = c.post("/api/jobs", json=body); assert r.status_code < 300, r.text
     for _ in range(150):
         j = c.get("/api/jobs").json()
-        if j and all(x["state"] in ("done", "skipped", "error") for x in j):
+        if j and all(x["state"] in ("done", "skipped", "error", "cancelled") for x in j):
             return {k: j[0][k] for k in ("state", "error", "folder", "tafs")}
         time.sleep(0.2)
 songs = lambda n: [{"id": "custom", "title": "Wurzel", "source": "nd", "kind": "songs", "songs": [song] * n}]
