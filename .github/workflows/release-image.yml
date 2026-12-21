@@ -1,16 +1,16 @@
 # Stable image for a release: ghcr.io/urza-lab/teddybridge
-#   tag v1.7.0 (e.g. by publishing a release on GitHub) -> :1.7.0, :1.7 and :latest
+#   tag v1.7.0 or 1.7.0 (e.g. by publishing a release on GitHub) -> :1.7.0, :1.7 and :latest
 #   pre-releases such as v1.8.0-rc1 get only their own tag, never :latest
 # Needs write access for this repository in the package settings (Manage Actions access).
 name: Release image
 
 on:
   push:
-    tags: ['v*']
+    tags: ['v[0-9]*', '[0-9]*']
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Existing tag to build again, e.g. v1.7.0'
+        description: 'Existing tag to build again, e.g. 1.7.0'
         required: true
 
 permissions:
@@ -38,7 +38,7 @@ jobs:
         id: v
         run: |
           set -eu
-          case "$TAG" in v[0-9]*) ;; *) echo "not a version tag: $TAG"; exit 1;; esac
+          case "$TAG" in v[0-9]*|[0-9]*) ;; *) echo "not a version tag: $TAG"; exit 1;; esac
           version="${TAG#v}"
           code=$(python3 -c "import re;print(re.search(r'__version__ = \"(.+)\"', open('app/__init__.py').read()).group(1))")
           [ "$code" = "$version" ] || { echo "tag $TAG, but app/__init__.py says $code"; exit 1; }
