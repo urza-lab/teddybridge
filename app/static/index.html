@@ -198,6 +198,20 @@ ol.list li button{min-width:36px;min-height:36px;padding:0}
 /* Tonies */
 #tonieQ{width:100%;margin:0 0 8px}
 #tonieList{list-style:none;padding:0;margin:0}
+#tmWrap{margin-top:8px}
+#tmBox{padding:4px 0 0 34px}
+.rad{display:flex;gap:8px;align-items:flex-start;margin:6px 0}
+.rad input{min-height:0;width:18px;height:18px;margin:2px 0 0;accent-color:var(--acc);flex:none}
+.tmpic{display:flex;align-items:center;gap:10px}
+.tmpic img{width:56px;height:56px;object-fit:contain;border-radius:8px;background:var(--bg)}
+.tmpic .hint{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#ipDirs{list-style:none;padding:0;margin:0 0 10px}
+#ipDirs li button{width:100%;text-align:left;border:0;background:none;padding:10px 6px;border-radius:8px}
+#ipDirs li button:hover{background:var(--bg)}
+#ipGrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(96px,1fr));gap:8px}
+#ipGrid button{display:flex;flex-direction:column;align-items:center;gap:4px;padding:6px;border-radius:10px;min-height:0}
+#ipGrid img{width:80px;height:80px;object-fit:contain}
+#ipGrid span{font-size:12px;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #tonieList li{display:flex;gap:10px;align-items:center;padding:8px;border-radius:10px;cursor:pointer}
 #tonieList li:hover,#tonieList li:focus{background:var(--bg);outline:none}
 #tonieList img{width:44px;height:44px;object-fit:contain;flex:none} #tonieList .ph{width:44px;height:44px;flex:none;display:grid;place-items:center;font-size:24px}
@@ -365,6 +379,16 @@ ol.list li button{min-width:36px;min-height:36px;padding:0}
   <div class="sf" style="flex-wrap:wrap"><button id="bigCancel">Abbrechen</button><button id="bigSkip">Diese weglassen</button><button id="bigSplit">Aufteilen</button><button id="bigMerge" class="primary">Zusammenfügen</button></div>
 </dialog>
 
+<dialog id="imgPick">
+  <div class="grab"></div>
+  <div class="sh"><h3>Bild wählen</h3><button class="icon x" aria-label="Schliessen">✕</button></div>
+  <div class="sb">
+    <p class="src" id="ipPath"></p>
+    <ul id="ipDirs" class="list"></ul>
+    <div id="ipGrid"></div>
+    <p id="ipMsg" class="hint"></p>
+  </div>
+</dialog>
 <dialog id="tonie">
   <div class="grab"></div>
   <div class="sh"><h3>Tonie zuweisen</h3><button class="icon x" aria-label="Schliessen">✕</button></div>
@@ -380,6 +404,25 @@ ol.list li button{min-width:36px;min-height:36px;padding:0}
       <p>spielt bisher: <span id="tcOld"></span></p>
       <p>neu: <span id="tcNew"></span></p>
       <p class="src">Die bisherige Belegung wird ersetzt (wie in TeddyCloud: zusätzlich „keine Cloud“ an, „live“ aus). Die Box übernimmt das beim nächsten Auflegen.</p>
+      <div id="tmWrap" hidden>
+        <label class="sw"><input type="checkbox" id="tmOn"><span class="txt"><b>Eigenes Modell</b>
+          <span class="hint">Name und Bild, mit denen TeddyCloud die Figur zeigt. Ohne Haken bleibt das Modell der Figur, wie es ist.</span></span></label>
+        <div id="tmBox" hidden>
+          <div class="field"><label for="tmSeries">Serie</label><input id="tmSeries" maxlength="200"></div>
+          <div class="field"><label for="tmEp">Folge</label><input id="tmEp" maxlength="200"></div>
+          <div class="field"><label for="tmId">Modell-ID</label><input id="tmId" maxlength="64" spellcheck="false" autocapitalize="off"></div>
+          <div id="tmExists" hidden>
+            <p class="hint" id="tmExistsTxt"></p>
+            <label class="rad"><input type="radio" name="tmUse" value="reuse" checked> <span>Vorhandenes verwenden (Serie, Folge und Bild bleiben)</span></label>
+            <label class="rad"><input type="radio" name="tmUse" value="new"> <span id="tmNewTxt"></span></label>
+          </div>
+          <div class="field" id="tmPicF"><span class="lbl">Bild</span>
+            <div class="tmpic"><img id="tmPic" alt="" hidden><span id="tmPicName" class="hint">kein Bild</span>
+              <button type="button" id="tmPicBtn">Wählen …</button><button type="button" id="tmPicClr" class="icon" aria-label="Bild entfernen" hidden>✕</button></div></div>
+          <label class="sw"><input type="checkbox" id="tmLink" checked><span class="txt"><b>Diese TAF dem Modell zuordnen</b>
+            <span class="hint">TeddyCloud erkennt die TAF dann als Inhalt dieses Modells, auch auf anderen Figuren.</span></span></label>
+        </div>
+      </div>
     </div>
     <p id="tonieMsg"></p>
   </div>
@@ -398,7 +441,8 @@ const $ = s => document.querySelector(s);
 const LANG = document.documentElement.lang==='en' ? 'en' : 'de';
 const LANG_FIXED = document.documentElement.dataset.langFixed==='1';
 const EN = {
-  'Sprache':'Language', 'Dateien':'Files', 'Bibliothek':'Library', 'Alle':'All', 'Serien':'Series', 'Sammlungen':'Collections',
+  "Eigenes Modell":"Custom model", "Name und Bild, mit denen TeddyCloud die Figur zeigt. Ohne Haken bleibt das Modell der Figur, wie es ist.":"Name and picture TeddyCloud shows for the figure. Without the tick, the figure keeps its model.", "Serie":"Series", "Folge":"Episode", "Modell-ID":"Model ID", "Vorhandenes verwenden (Serie, Folge und Bild bleiben)":"Use the existing one (series, episode and picture stay)", "Bild":"Picture", "kein Bild":"no picture", "Wählen …":"Choose …", "Bild entfernen":"Remove picture", "Diese TAF dem Modell zuordnen":"Link this TAF to the model", "TeddyCloud erkennt die TAF dann als Inhalt dieses Modells, auch auf anderen Figuren.":"TeddyCloud then recognizes the TAF as content of this model, also on other figures.", "Bild wählen":"Choose picture", "Modell „{id}“ gibt es schon: {name}":"Model “{id}” already exists: {name}", "Neues Modell mit der ID „{id}“":"New model with the ID “{id}”", "Diese TeddyCloud kann noch keine eigenen Modelle anlegen.":"This TeddyCloud cannot create custom models yet.", "Modell-ID: nur Kleinbuchstaben, Ziffern, - und _":"Model ID: only lowercase letters, digits, - and _", "Modell: Serie fehlt":"Model: series missing", "Lädt …":"Loading …", "Keine Bilder in diesem Ordner.":"No pictures in this folder.", "Übergeordneter Ordner":"Parent folder", "Modell „{m}“":"model “{m}”",
+    'Sprache':'Language', 'Dateien':'Files', 'Bibliothek':'Library', 'Alle':'All', 'Serien':'Series', 'Sammlungen':'Collections',
   'Sortierung':'Sort order', 'Zuletzt hinzugefügt':'Recently added', 'Titel A–Z':'Title A–Z', 'Autor A–Z':'Author A–Z',
   'Kürzeste zuerst':'Shortest first', 'Längste zuerst':'Longest first', 'Suchen…':'Search…', 'Suche':'Search',
   'Abmelden':'Log out', 'Einstellungen':'Settings', 'Ablage':'Destination', 'Automatisch':'Automatic', 'Eigener Unterordner':'Custom subfolder',
@@ -727,7 +771,8 @@ function markTiles(){
     let tb=t.querySelector('.tn');
     if(paths&&paths.length){
       if(!tb){ tb=el('button','tr tn',T('🧸 Tonie')); tb.setAttribute('aria-label',T('Tonie zuweisen')); t.querySelector('.meta').append(tb); }
-      tb.onclick=e=>{ e.stopPropagation(); openTonie(st.tafs[t.dataset.mark]); };
+      tb.onclick=e=>{ e.stopPropagation(); const it=visibleItems().find(x=>x.id===t.dataset.id)||{};
+        openTonie(st.tafs[t.dataset.mark], null, null, {title:it.title, series:it.series||it.author||it.artist||''}); };
     } else if(tb) tb.remove();
   }
   const comp=!!st.sendComp, n=comp?1:st.sel.size, bundle=!comp&&n>=2&&$('#bundle').checked;
@@ -989,7 +1034,9 @@ function renderTonieRow(){
   if(x) $('#tonieRowName').textContent=x.name;
 }
 function sendTitle(){ if(st.sendComp) return $('#mixName').value.trim(); const b=st.sel.size>=2&&$('#bundle').checked; return b?($('#bundleName').value.trim()||T('Name der TAF')):([...st.sel.values()][0]||{}).title||''; }
-$('#tonieRowBtn').onclick=()=>openTonie(null, null, x=>{ st.sendTonie={...x,key:selKey()}; renderTonieRow(); });
+$('#tonieRowBtn').onclick=()=>{ const comp=!!st.sendComp, f=[...st.sel.values()][0]||{}, many=!comp&&st.sel.size>1&&$('#bundle').checked;
+  const meta=comp?{title:$('#mixName').value.trim()}:many?{title:$('#bundleName').value.trim()}:{title:f.title, series:f.series||f.author||f.artist||''};
+  openTonie(null, null, x=>{ st.sendTonie={...x,key:selKey()}; renderTonieRow(); }, meta); };
 $('#tonieRowX').onclick=()=>{ st.sendTonie=null; renderTonieRow(); };
 function openSend(comp){
   st.sendComp=comp===true; markTiles();
@@ -1024,7 +1071,7 @@ async function send(){
   const mode=$('#mode').value, custom=mode==='custom';
   const subfolder=custom?$('#folder').value.trim():mode.startsWith('r:')?mode.slice(2):null;
   if(custom&&!subfolder) return sendErr(T('Bitte Unterordner angeben.'), $('#folder'));
-  let items=[...st.sel.values()].map(it=>({id:it.id,title:it.title,files:it.files,source:it.source||'abs',lib:it.lib,kind:it.kind||'album'}));
+  let items=[...st.sel.values()].map(it=>({id:it.id,title:it.title,files:it.files,source:it.source||'abs',lib:it.lib,kind:it.kind||'album',artist:(it.series||it.author||it.artist||'').slice(0,200)}));
   if(comp) items=[{id:'custom',title:$('#mixName').value.trim(),files:st.mix.length,source:'mix',kind:'tracks',
     tracks:st.mix.map(({source,lib,id,track,title,join},i)=>({source,lib,id,track,title:title.slice(0,500),join:!!(i&&join)}))}];
   const bundle=items.length>=2&&$('#bundle').checked?$('#bundleName').value.trim():null;
@@ -1040,9 +1087,9 @@ async function send(){
     if(choice==='skip') items=items.filter(it=>!(it.files>st.max)); else if(choice==='merge') merge=true; else split=true;
     if(!items.length) return sendErr(T('Nichts zu übertragen.'));
   }
-  items=items.map(it=>({id:it.id,title:it.title,source:it.source,kind:it.kind,tracks:it.tracks||[],lib:['nd','plex','fs'].includes(it.source)?String(it.lib):null,split:split&&it.files>st.max,merge:merge&&it.files>st.max,parts_min:parts?60:0}));
+  items=items.map(it=>({id:it.id,title:it.title,artist:it.artist||'',source:it.source,kind:it.kind,tracks:it.tracks||[],lib:['nd','plex','fs'].includes(it.source)?String(it.lib):null,split:split&&it.files>st.max,merge:merge&&it.files>st.max,parts_min:parts?60:0}));
   const one=bundle||items.length===1;
-  const tonie=one&&st.sendTonie?{ruid:st.sendTonie.ruid,expect:st.sendTonie.expect}:null;
+  const tonie=one&&st.sendTonie?{ruid:st.sendTonie.ruid,expect:st.sendTonie.expect,model:st.sendTonie.model||null}:null;
   $('#send').disabled=true;
   try{ await post('/api/jobs',{subfolder,items,bundle,chapter_min,tonie});
        if(tonie) st.sendTonie=null;
@@ -1060,7 +1107,69 @@ async function send(){
 
 function partNo(p){ const m=/\[[^\[\]\/]{8}-(\d{1,2})\]\.taf$/i.exec(p)||/ - (?:Teil|Part) (\d{1,2}) (?:von|of) \d{1,2}\.taf$/i.exec(p); return m?Number(m[1]):0; }
 function srcLabel(s){ return !s ? T('Original-Inhalt (Tonie)') : s.startsWith('lib://') ? s.slice(6) : s; }
-const tn={path:null, job:null, list:[], pick:null, cb:null};
+const tn={path:null, job:null, list:[], pick:null, cb:null, meta:null};
+// ---------- eigenes Modell beim Zuweisen (#7)
+const tm={models:null, supported:true, pic:'', touched:false};
+const slugify=s=>{ s=(s||'').replace(/[äÄ]/g,'ae').replace(/[öÖ]/g,'oe').replace(/[üÜ]/g,'ue').replace(/ß/g,'ss').normalize('NFKD')
+  .replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-+|-+$/g,'').slice(0,48).replace(/-+$/,''); return s||'eigenes-modell'; };
+const freeId=(b,taken)=>{ const low=new Set(taken.map(x=>x.toLowerCase())); if(!low.has(b)) return b; let k=2; while(low.has(b+'-'+k)) k++; return b+'-'+k; };
+function tmFound(){ const id=$('#tmId').value.trim().toLowerCase(); return (tm.models||[]).find(m=>m.model.toLowerCase()===id)||null; }
+function tmUpdate(){
+  if(!tm.touched) $('#tmId').value=slugify($('#tmSeries').value);
+  const f=tmFound(), reuse=!!f&&document.querySelector('input[name=tmUse]:checked').value==='reuse';
+  $('#tmExists').hidden=!f;
+  if(f){ $('#tmExistsTxt').textContent=T('Modell „{id}“ gibt es schon: {name}',{id:f.model,name:[f.series,f.episodes].filter(Boolean).join(' – ')});
+    $('#tmNewTxt').textContent=T('Neues Modell mit der ID „{id}“',{id:freeId($('#tmId').value.trim().toLowerCase(),(tm.models||[]).map(m=>m.model))}); }
+  for(const id of ['tmSeries','tmEp']) $('#'+id).disabled=reuse;
+  $('#tmPicF').hidden=reuse;
+  tmPicShow();
+}
+function tmPicShow(){
+  const im=$('#tmPic'); im.hidden=!tm.pic; if(tm.pic) im.src='/api/custom-img/file?pic='+encodeURIComponent(tm.pic);
+  $('#tmPicName').textContent=tm.pic?tm.pic.replace(/^\/custom_img\//,''):T('kein Bild'); $('#tmPicClr').hidden=!tm.pic;
+}
+function tmReset(){
+  const m=tn.meta||{}; $('#tmOn').checked=false; $('#tmBox').hidden=true; tm.touched=false; tm.pic='';
+  $('#tmSeries').value=m.series||m.title||''; $('#tmEp').value=m.series?(m.title||''):''; $('#tmLink').checked=true;
+  document.querySelector('input[name=tmUse][value=reuse]').checked=true;
+  $('#tmWrap').hidden=st.readonly||!tm.supported; tmUpdate();
+}
+async function tmLoad(){
+  try{ const d=await api('/api/models'); tm.supported=d.supported; tm.models=d.models; }
+  catch(e){ tm.models=[]; }
+  if(!tm.supported){ $('#tmOn').checked=false; $('#tmBox').hidden=true; $('#tmWrap').hidden=true; msg(T('Diese TeddyCloud kann noch keine eigenen Modelle anlegen.')); }
+  tmUpdate();
+}
+$('#tmOn').onchange=()=>{ $('#tmBox').hidden=!$('#tmOn').checked; if($('#tmOn').checked&&!tm.models) tmLoad(); };
+$('#tmSeries').oninput=tmUpdate; $('#tmEp').oninput=tmUpdate;
+$('#tmId').oninput=()=>{ tm.touched=true; tmUpdate(); };
+document.querySelectorAll('input[name=tmUse]').forEach(r=>r.onchange=tmUpdate);
+$('#tmPicClr').onclick=()=>{ tm.pic=''; tmPicShow(); };
+$('#tmPicBtn').onclick=()=>{ $('#imgPick').showModal(); ipOpen(tm.pic?tm.pic.replace(/^\/custom_img\//,'').split('/').slice(0,-1).join('/'):''); };
+function tmSpec(){
+  if(!$('#tmOn').checked||$('#tmWrap').hidden) return null;
+  const f=tmFound(), reuse=!!f&&document.querySelector('input[name=tmUse]:checked').value==='reuse';
+  let id=$('#tmId').value.trim().toLowerCase();
+  if(f&&!reuse) id=freeId(id,(tm.models||[]).map(m=>m.model));
+  if(!/^[a-z0-9][a-z0-9_-]{0,63}$/.test(id)) throw new Error(T('Modell-ID: nur Kleinbuchstaben, Ziffern, - und _'));
+  if(!reuse&&!$('#tmSeries').value.trim()) throw new Error(T('Modell: Serie fehlt'));
+  return {model:id, series:$('#tmSeries').value.trim(), episodes:$('#tmEp').value.trim(), pic:reuse?'':tm.pic, reuse, link:$('#tmLink').checked};
+}
+async function ipOpen(dir){
+  $('#ipPath').textContent='custom_img/'+(dir?dir+'/':''); $('#ipMsg').textContent=T('Lädt …');
+  const ul=$('#ipDirs'), g=$('#ipGrid'); ul.replaceChildren(); g.replaceChildren();
+  let d; try{ d=await api('/api/custom-img?dir='+encodeURIComponent(dir)); }catch(e){ $('#ipMsg').textContent=e.message; return; }
+  $('#ipMsg').textContent=d.dirs.length||d.images.length?'':T('Keine Bilder in diesem Ordner.');
+  const add=(label,fn)=>{ const li=el('li'), b=el('button',null,label); b.onclick=fn; li.append(b); ul.append(li); };
+  if(dir) add('↰ '+T('Übergeordneter Ordner'),()=>ipOpen(dir.split('/').slice(0,-1).join('/')));
+  for(const n of d.dirs) add('📁 '+n,()=>ipOpen(dir?dir+'/'+n:n));
+  for(const x of d.images){
+    const b=el('button'), im=el('img'); im.loading='lazy'; im.alt=''; im.src='/api/custom-img/file?pic='+encodeURIComponent(x.pic);
+    b.append(im, el('span',null,x.name)); b.title=x.name; b.onclick=()=>{ tm.pic=x.pic; tmPicShow(); $('#imgPick').close(); };
+    if(x.pic===tm.pic) b.classList.add('primary');
+    g.append(b);
+  }
+}
 function tnTarget(){ return tn.cb ? T('„{title}“, sobald fertig',{title:sendTitle()}) : tn.job ? T('„{title}“, sobald fertig (bei Teilen: Teil 1)',{title:tn.job.title}) : tn.path; }
 function tafLabel(p, all){
   const k=partNo(p), dirs=new Set(all.map(x=>x.slice(0,x.lastIndexOf('/'))));
@@ -1068,9 +1177,10 @@ function tafLabel(p, all){
 }
 function tonieStep(confirm){ $('#tonieChoose').hidden=confirm; $('#tonieConfirm').hidden=!confirm; $('#tcBtns').hidden=!confirm; }
 // path: TAF-Pfad oder Liste (Teile/Duplikate, Auswahl im Blatt); job: vormerken; cb: nur auswählen (Übertragen-Blatt)
-async function openTonie(path, job, cb){
+async function openTonie(path, job, cb, meta){
   const paths=Array.isArray(path)?path:path?[path]:[];
-  tn.path=paths[0]||null; tn.job=job||null; tn.cb=cb||null; tn.pick=null; $('#tonieQ').value=''; $('#tonieMsg').textContent='';
+  tn.path=paths[0]||null; tn.job=job||null; tn.cb=cb||null; tn.pick=null;
+  tn.meta=meta||(job?{title:job.title,series:job.artist||''}:null); tm.models=null; $('#tonieQ').value=''; $('#tonieMsg').textContent='';
   const w=$('#tonieWhich'); w.replaceChildren(); $('#tonieWhichW').hidden=paths.length<2;
   for(const p of paths){ const o=el('option',null,tafLabel(p,paths)); o.value=p; w.append(o); }
   w.onchange=()=>{ tn.path=w.value; $('#tonieFile').textContent=tnTarget(); renderTonies(); };
@@ -1093,7 +1203,7 @@ function renderTonies(){
     const tx=el('div'); tx.append(el('div',null,x.name+(x.hide?' ('+T('ausgeblendet')+')':'')));
     tx.append(el('div','src',x.source===want?T('bereits zugewiesen'):srcLabel(x.source))); li.append(tx);
     const go=()=>{ tn.pick=x; $('#tcName').textContent=x.name; $('#tcOld').textContent=srcLabel(x.source); $('#tcNew').textContent=tnTarget();
-      tonieStep(true); $('#tonieMsg').textContent=''; $('#tcOk').focus(); };
+      tmReset(); tonieStep(true); $('#tonieMsg').textContent=''; $('#tcOk').focus(); };
     li.onclick=go; li.onkeydown=e=>{ if(e.key==='Enter') go(); };
     ul.append(li);
   }
@@ -1101,13 +1211,14 @@ function renderTonies(){
 async function assignTonie(){
   const x=tn.pick; if(!x) return; $('#tcOk').disabled=true; $('#tonieMsg').textContent='';
   try{
-    if(tn.cb){ tn.cb({ruid:x.ruid,name:x.name,expect:x.source}); $('#tonie').close(); return; }
+    const model=tmSpec();
+    if(tn.cb){ tn.cb({ruid:x.ruid,name:x.name,expect:x.source,model}); $('#tonie').close(); return; }
     if(tn.job){
-      await post('/api/jobs/'+tn.job.id+'/tonie',{ruid:x.ruid,expect:x.source});
+      await post('/api/jobs/'+tn.job.id+'/tonie',{ruid:x.ruid,expect:x.source,model});
       $('#tonie').close(); msg(T('„{name}“ vorgemerkt für „{title}“',{name:x.name,title:tn.job.title}), true); poll(); return;
     }
-    const r=await post('/api/tonies/assign',{ruid:x.ruid,path:tn.path,expect:x.source});
-    $('#tonie').close(); msg(T('„{name}“ spielt jetzt {taf}. Vorher: {old}',{name:r.name,taf:tn.path.split('/').pop(),old:srcLabel(r.old)}), true);
+    const r=await post('/api/tonies/assign',{ruid:x.ruid,path:tn.path,expect:x.source,model});
+    $('#tonie').close(); msg(T('„{name}“ spielt jetzt {taf}. Vorher: {old}',{name:r.name,taf:tn.path.split('/').pop(),old:srcLabel(r.old)})+(r.model?' · '+T('Modell „{m}“',{m:r.model}):''), true);
   }catch(e){ $('#tonieMsg').textContent=e.message; }
   finally{ $('#tcOk').disabled=false; }
 }

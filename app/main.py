@@ -17,9 +17,9 @@ import httpx
 
 from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
-from . import __version__, config, i18n, pwhash, setupcore
+from . import __version__, config, i18n, models, pwhash, setupcore
 from .i18n import t
 from .clients import Abs, ApiError, Nd, Tc, check_id
 from .fs import Fs
@@ -789,9 +789,34 @@ def _first_scan():
 threading.Thread(target=_first_scan, daemon=True, name="first-scan").start()
 
 
+class ModelSpec(BaseModel):
+    """Eigenes Modell beim Zuweisen anlegen oder wiederverwenden (#7)."""
+    model: str = Field(pattern=r"^[a-z0-9][a-z0-9_-]{0,63}$")
+    series: str = Field("", max_length=200)
+    episodes: str = Field("", max_length=200)
+    pic: str = Field("", max_length=500)
+    reuse: bool = False  # Modell mit dieser ID gibt es schon: so lassen und nur verwenden
+    link: bool = True    # Audio-ID und Hash der TAF dem Modell zuordnen
+
+    @field_validator("pic")
+    @classmethod
+    def _pic(cls, v):
+        if not models.valid_pic(v):
+            raise ValueError(t("ungültiges Bild"))
+        return v
+
+    @field_validator("series", "episodes")
+    @classmethod
+    def _text(cls, v):
+        if CTRL_RE.search(v):
+            raise ValueError(t("ungültige Zeichen"))
+        return v.strip()
+
+
 class ReserveRequest(BaseModel):
     ruid: str | None = Field(None, pattern=r"^[0-9a-f]{16}$")  # None = Vormerkung entfernen
     expect: str = Field("", max_length=2000)
+    model: ModelSpec | None = None
 
 
 @app.get("/api/tracks")
@@ -829,6 +854,7 @@ class TrackRef(BaseModel):
 class JobItem(BaseModel):
     id: str = Field(pattern=FSID)  # Dateiquelle: base64url des relativen Pfads, sonst max. 64 Zeichen (unten geprüft)
     title: str = Field("", max_length=500)
+    artist: str = Field("", max_length=200)  # Serie/Autor/Künstler: nur als Vorschlag für ein eigenes Modell
     split: bool = False
     merge: bool = False  # >99 Dateien: kürzeste Nachbarn zu einer TAF zusammenfügen (statt aufteilen)
     parts_min: int = Field(0, ge=0, le=600)  # >0: in Teile von etwa so vielen Minuten aufteilen (Oberfläche: 60)
@@ -927,7 +953,8 @@ def submit(req: JobRequest):
             cur = _current(req.tonie.ruid, req.tonie.expect)
         except AssignError as e:
             raise HTTPException(e.status, str(e)) from None
-        tonie = {"ruid": req.tonie.ruid, "name": cur["name"], "expect": cur["source"]}
+        tonie = {"ruid": req.tonie.ruid, "name": cur["name"], "expect": cur["source"],
+                 "model": req.tonie.model.model_dump() if req.tonie.model else None}
     try:
         bid = QUEUE.submit([i.model_dump() for i in req.items], sub, bundle=bundle, chapter_min=req.chapter_min,
                            tonie=tonie)
@@ -1004,6 +1031,7 @@ class AssignRequest(BaseModel):
     ruid: str = Field(pattern=r"^[0-9a-f]{16}$")
     path: str = Field(min_length=5, max_length=1000)  # TAF relativ zur Bibliothek, z. B. teddybridge/Kinder/x [id].taf
     expect: str = Field("", max_length=2000)          # Quelle, die der Nutzer beim Bestätigen gesehen hat
+    model: ModelSpec | None = None                    # dazu ein eigenes Modell (sonst bleibt das Modell der Figur)
 
 
 class AssignError(Exception):
@@ -1038,16 +1066,22 @@ def _current(ruid, expect):
     return cur
 
 
-def assign_tonie(ruid, path, expect):
-    """Eine eigene TAF einer bestehenden Figur zuweisen (wie die TeddyCloud-Oberfläche). -> {name, old, new}"""
+def assign_tonie(ruid, path, expect, model=None):
+    """Eine eigene TAF einer bestehenden Figur zuweisen (wie die TeddyCloud-Oberfläche). -> {name, old, new, model}
+    model: {model, series, episodes, pic, reuse, link} – vorher ein eigenes Modell anlegen/verwenden und der Figur geben."""
     if READONLY:
         raise AssignError(403, t("Nur-Lese-Modus: Zuweisen ist deaktiviert"))
     new = _check_path(path)
     parent, _, name = path.rpartition("/")  # parent "" = oberste Ebene (nur mit TC_BASE=/)
     if not any(f.get("name") == name and not f.get("isDirectory") for f in TC.list_dir(parent) or []):
         raise AssignError(404, t("TAF nicht gefunden: {path}", path=path))
+    mid = None
     with _assign_lock:
         cur = _current(ruid, expect)
+        if model:  # zuerst: scheitert das Modell, bleibt die Figur unverändert
+            mid = models.apply(TC, model, path)
+            if cur["model"] != mid:
+                TC.set_tag(ruid, "tonie_model", mid)
         if cur["source"] != new:
             TC.set_tag(ruid, "source", new)
         if not cur["nocloud"]:
@@ -1060,13 +1094,59 @@ def assign_tonie(ruid, path, expect):
                              src=(after or {}).get("source") or "–"))
     if cur["source"] != new:
         log.info("Tonie %s (%s) zugewiesen: Quelle %r -> %r", ruid, cur["name"], cur["source"] or "", new)
-    return {"name": cur["name"], "old": cur["source"], "new": new}
+    if mid:
+        log.info("Tonie %s: Modell %s (%s)", ruid, mid, "verknüpft mit der TAF" if model.get("link") else "ohne Audio")
+    return {"name": cur["name"], "old": cur["source"], "new": new, "model": mid}
+
+
+@app.get("/api/models")
+def custom_models():
+    """Eigene Modelle aus TeddyCloud (für Vorschlag und „schon vorhanden“). supported False: TeddyCloud zu alt."""
+    entries = TC.custom_models()
+    if entries is None:
+        return {"supported": False, "models": []}
+    return {"supported": True, "models": [models.public(e) for e in entries if e.get("model")]}
+
+
+@app.get("/api/custom-img")
+def custom_img(dir: str = ""):
+    """Bilder und Unterordner in TeddyCloud unter www/custom_img."""
+    d = dir.strip("/")
+    if not models.valid_img_dir(d) or len(d) > 300:
+        raise HTTPException(422, t("ungültiger Ordner"))
+    files = TC.custom_img(d)
+    if files is None:
+        raise HTTPException(502, t("TeddyCloud: Bilder konnten nicht gelesen werden"))
+    pre = f"/custom_img/{d}/" if d else "/custom_img/"
+    return {"dir": d, "dirs": sorted((f["name"] for f in files if f["isDir"]), key=str.lower),
+            "images": [{"name": f["name"], "pic": pre + f["name"]}
+                       for f in sorted(files, key=lambda f: f["name"].lower())
+                       if not f["isDir"] and f["name"].lower().endswith(models.IMG_EXT)
+                       and not f["name"].lower().endswith(".svg")]}
+
+
+@app.get("/api/custom-img/file")
+def custom_img_file(pic: str):
+    """Vorschau eines Bildes aus custom_img (nur dieser Ordner, nur Bilder, kein SVG)."""
+    if not pic or not models.valid_pic(pic) or pic.lower().endswith(".svg"):
+        raise HTTPException(404)
+    try:
+        r = TC.raw_get(urllib.parse.quote(pic), "Bild")
+    except ApiError:
+        raise HTTPException(404) from None
+    ctype = r.headers.get("content-type", "").split(";")[0].strip()
+    if r.status_code != 200 or not ctype.startswith("image/") or ctype == "image/svg+xml" or len(r.content) > 3 << 20:
+        raise HTTPException(404)
+    return Response(r.content, media_type=ctype, headers={"Cache-Control": "private, max-age=3600"})
 
 
 @app.post("/api/tonies/assign")
 def tonie_assign(req: AssignRequest):
     try:
-        return {"ok": True, **assign_tonie(req.ruid, req.path.strip(), req.expect)}
+        return {"ok": True, **assign_tonie(req.ruid, req.path.strip(), req.expect,
+                                           req.model.model_dump() if req.model else None)}
+    except ApiError as e:
+        raise HTTPException(502, str(e)) from None
     except AssignError as e:
         raise HTTPException(e.status, str(e)) from None
 
@@ -1084,7 +1164,8 @@ def job_tonie(jid: int, req: ReserveRequest):
             cur = _current(req.ruid, req.expect)
         except AssignError as e:
             raise HTTPException(e.status, str(e)) from None
-        tonie = {"ruid": req.ruid, "name": cur["name"], "expect": cur["source"]}
+        tonie = {"ruid": req.ruid, "name": cur["name"], "expect": cur["source"],
+                 "model": req.model.model_dump() if req.model else None}
     ok, why = QUEUE.set_tonie(jid, tonie)
     if not ok:
         if why == "missing":
@@ -1103,8 +1184,10 @@ def _auto_assign(jid, job):
     try:
         if not tafs:
             raise AssignError(404, t("keine TAF gefunden"))
-        r = assign_tonie(tn["ruid"], tafs[0], tn["expect"])
+        r = assign_tonie(tn["ruid"], tafs[0], tn["expect"], tn.get("model"))
         res, ok = t("Tonie „{name}“ zugewiesen (vorher: {old})", name=r["name"], old=r["old"] or t("Original-Inhalt")), True
+        if r.get("model"):
+            res += " · " + t("Modell „{m}“", m=r["model"])
     except (AssignError, ApiError) as e:
         res, ok = t("Tonie „{name}“ nicht zugewiesen: {err}", name=tn["name"], err=str(e)), False
         log.warning("Auftrag %s: %s", jid, res)

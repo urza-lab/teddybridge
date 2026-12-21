@@ -291,6 +291,16 @@ class TcHandler(Base):
         "0000000000000000": {"type": "system", "source": "", "live": False, "nocloud": False, "hide": False},
     }
     tag_sets = []
+    custom = []  # tonies.custom.json
+    www = None   # www-Ordner (custom_img darunter)
+
+    @staticmethod
+    def _tonie_info(tg):
+        m = next((e for e in TcHandler.custom if e["model"].lower() == (tg.get("tonie_model") or "").lower()), None)
+        if m:
+            return {"model": m["model"], "series": m.get("series", ""), "episode": m.get("episodes", ""),
+                    "picture": m.get("pic", "")}
+        return tg.get("tonieInfo")
 
     def _lib(self, q):
         if q.get("special") != "library":
@@ -311,6 +321,8 @@ class TcHandler(Base):
         u = urlparse(self.path)
         if u.path == "/_mock/tags":
             return self.send(200, {"sets": TcHandler.tag_sets, "tags": TcHandler.tags})
+        if u.path == "/_mock/models":
+            return self.send(200, TcHandler.custom)
         if u.path == "/_mock/discord":
             data = json.dumps(self.discord).encode()
             self.send_response(200); self.send_header("Content-Length", str(len(data))); self.end_headers()
@@ -322,7 +334,27 @@ class TcHandler(Base):
         if u.path == "/api/getTagIndex":
             if "special" in q:  # wäre in echt die Bibliothek statt content
                 return self.send(200, {"tags": []})
-            return self.send(200, {"tags": [{"ruid": r, **v} for r, v in TcHandler.tags.items()]})
+            return self.send(200, {"tags": [{"ruid": r, **v, **({"tonieInfo": self._tonie_info(v)} if v.get("type") == "tag" else {})}
+                                            for r, v in TcHandler.tags.items()]})
+        if u.path == "/api/toniesCustomJson":
+            return self.send(404, "Not Found") if NO_V2 else self.send(200, TcHandler.custom)
+        if u.path.startswith("/custom_img/"):
+            fp = os.path.normpath(os.path.join(TcHandler.www, unquote(u.path).lstrip("/")))
+            if not fp.startswith(os.path.join(TcHandler.www, "custom_img") + os.sep) or not os.path.isfile(fp):
+                return self.send(404, "Not Found")
+            data = open(fp, "rb").read()
+            self.send_response(200); self.send_header("Content-Type", "image/png" if fp.endswith(".png") else "image/jpeg")
+            self.send_header("Content-Length", str(len(data))); self.end_headers(); self.wfile.write(data)
+            return
+        if u.path == "/api/fileIndexV2" and q.get("special") == "custom_img" and not NO_V2:
+            base = os.path.join(TcHandler.www, "custom_img")
+            os.makedirs(base, exist_ok=True)  # wie die echte: legt den Ordner bei Bedarf an
+            d = os.path.normpath(os.path.join(base, q.get("path", "").strip("/")))
+            if not (d == base or d.startswith(base + os.sep)) or not os.path.isdir(d):
+                self.close_connection = True
+                return
+            return self.send(200, {"files": [{"name": ".."}] + [{"name": n, "isDir": os.path.isdir(os.path.join(d, n))}
+                                                                   for n in sorted(os.listdir(d))]})
         if u.path == "/img/bobo.png":
             data = b"\x89PNG\r\n\x1a\nmock"
             self.send_response(200); self.send_header("Content-Type", "image/png")
@@ -345,7 +377,8 @@ class TcHandler(Base):
                     lines = open(fp).read().splitlines()
                     if lines and lines[0] == "FAKE-TAF":
                         k = len(lines) - 1
-                        e["tafHeader"] = {"valid": True, "sha1Hash": hashlib.sha1("\n".join(lines).encode()).hexdigest(), "lengthSeconds": 60 * k, "trackSeconds": [1 + 60 * i for i in range(k)]}
+                        sha = hashlib.sha1("\n".join(lines).encode()).hexdigest()
+                        e["tafHeader"] = {"valid": True, "sha1Hash": sha, "audioId": int(sha[:7], 16) + 1, "lengthSeconds": 60 * k, "trackSeconds": [1 + 60 * i for i in range(k)]}
                 files.append(e)
             return self.send(200, {"files": files})
         if u.path == "/api/fileIndex":
@@ -427,6 +460,22 @@ class TcHandler(Base):
         if not self._auth_ok():
             return
         q = {k: v[0] for k, v in parse_qs(u.query).items()}
+        if u.path == "/api/toniesCustomJsonUpsert":
+            if NO_V2:
+                return self.send(404, "Not Found")
+            e = json.loads(self.body() or b"null")
+            if not isinstance(e, dict) or not e.get("model") or not e.get("series"):
+                return self.send(400, "Invalid entry: 'model' and 'series' are required")
+            rest = [x for x in TcHandler.custom if x["model"].lower() != e["model"].lower()]
+            pairs = {(str(a), str(h).upper()) for x in rest for a, h in zip(x.get("audio_id", []), x.get("hash", []))}
+            if any((str(a), str(h).upper()) in pairs for a, h in zip(e.get("audio_id", []), e.get("hash", []))):
+                return self.send(400, "Duplicate audio_id/hash pair")
+            old = next((i for i, x in enumerate(TcHandler.custom) if x["model"].lower() == e["model"].lower()), None)
+            if old is None:
+                TcHandler.custom.append(e)
+            else:
+                TcHandler.custom[old] = e
+            return self.send(200, "OK")
         if u.path.startswith("/content/json/set/"):
             ruid = u.path.rsplit("/", 1)[1]
             body = self.body().decode()
@@ -439,6 +488,8 @@ class TcHandler(Base):
             tg = TcHandler.tags[ruid]
             if k == "source":
                 tg["source"] = v
+            elif k == "tonie_model":
+                tg["tonie_model"] = v
             elif k in ("live", "nocloud", "hide"):
                 tg[k] = v == "true"
             TcHandler.tag_sets.append((ruid, k, v))
@@ -850,6 +901,22 @@ def main():
         shutil.rmtree(root)
     os.makedirs(root, exist_ok=True)
     TcHandler.root = root
+    TcHandler.www = root + "_www"
+    img = os.path.join(TcHandler.www, "custom_img")
+    if a.clean and os.path.isdir(TcHandler.www):
+        shutil.rmtree(TcHandler.www)
+    os.makedirs(os.path.join(img, "Deine Geschwister"), exist_ok=True)
+    def png(rgb):  # echtes 8x8-PNG in einer Farbe, damit die Vorschau etwas zeigt
+        import struct
+        import zlib
+        raw = b"".join(b"\x00" + bytes(rgb) * 8 for _ in range(8))
+        chunk = lambda k, d: struct.pack(">I", len(d)) + k + d + struct.pack(">I", zlib.crc32(k + d))  # noqa: E731
+        return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", 8, 8, 8, 2, 0, 0, 0)) \
+            + chunk(b"IDAT", zlib.compress(raw)) + chunk(b"IEND", b"")
+    for rel, rgb in (("eule.png", (120, 90, 60)), ("Deine Geschwister/gruen.png", (40, 160, 70)),
+                     ("Deine Geschwister/blau.jpg", (40, 90, 200))):
+        open(os.path.join(img, rel), "wb").write(png(rgb))
+    open(os.path.join(img, "notiz.txt"), "w").write("kein Bild")
     TcHandler.encode_delay = a.encode_delay
     TcHandler.auth = a.tc_auth
     TcHandler.upload_delay = a.upload_delay
