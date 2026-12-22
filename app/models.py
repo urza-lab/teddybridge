@@ -57,7 +57,7 @@ def _pairs(e):
 
 def apply(tc, spec, path):
     """Modell anlegen bzw. wiederverwenden und (optional) die TAF damit verknüpfen. -> Modell-ID
-    spec: {model, series, episodes, pic, reuse, link}. Wirft ApiError mit verständlicher Meldung."""
+    spec: {model, series, episodes, pic, reuse, link, figure} (figure setzt der Aufrufer bei der Figur). Wirft ApiError mit verständlicher Meldung."""
     entries = tc.custom_models()
     if entries is None:
         raise ApiError(t("Diese TeddyCloud kann keine eigenen Modelle anlegen (zu alt) – bitte aktualisieren "

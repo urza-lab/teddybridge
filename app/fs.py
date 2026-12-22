@@ -165,12 +165,17 @@ class Fs:
                     cover = self._cover(self._scan(root_real, p)[2])
                     break
         name = shown(os.path.basename(rel) if rel else root_name)
+        try:
+            added = os.stat(path).st_mtime  # nur zum Sortieren („zuletzt geändert“)
+        except OSError:
+            added = 0
         return {
             "id": iid, "source": "fs", "lib": lib, "title": name, "author": shown(parent), "series": "",
             "duration": 0, "files": len(files), "seq": None,
             "item": bool(files), "mark": self.mark(lib, iid) if files else None,
             "dirs": sum(1 for nm, _ in dirs if not DISC.match(nm)),
             "hasCover": bool(cover), "cover": f"/api/fs/libraries/{lib}/cover/{iid}" if cover else None,
+            "added": added,
         }
 
     def browse(self, lib, item_id="-"):
