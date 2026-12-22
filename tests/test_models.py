@@ -67,7 +67,7 @@ def main():
         print("Neues Modell, mit der TAF verknüpft")
         check(c.get("/api/models").json() == {"supported": True, "models": []}, "noch keine eigenen Modelle")
         spec = {"model": "deine-geschwister", "series": "Deine Geschwister", "episodes": "Das Grüne von Fünf",
-                "pic": "/custom_img/Deine Geschwister/gruen.png", "link": True}
+                "pic": "/custom_img/Deine Geschwister/gruen.png", "link": True, "figure": True}
         before = tag(BOBO)["source"]
         r = c.post("/api/tonies/assign", json={"ruid": BOBO, "path": path, "expect": before, "model": spec})
         check(r.status_code == 200 and r.json()["model"] == "deine-geschwister", f"zugewiesen mit Modell ({r.text[:200]})")
@@ -101,7 +101,7 @@ def main():
         check(r.status_code == 502 and "deine-geschwister" in r.json()["detail"] and len(httpx.get(UP + "/_mock/models").json()) == 1,
               "klare Meldung, nichts angelegt")
         r = c.post("/api/tonies/assign", json={"ruid": FREMD, "path": path, "expect": tag(FREMD)["source"],
-                                               "model": {"model": "noch-eins", "series": "Noch eins", "link": False}})
+                                               "model": {"model": "noch-eins", "series": "Noch eins", "link": False, "figure": True}})
         ms = httpx.get(UP + "/_mock/models").json()
         check(r.status_code == 200 and len(ms) == 2 and "audio_id" not in ms[1] and tag(FREMD)["tonie_model"] == "noch-eins",
               "ohne Verknüpfung: nur Anzeige (Serie, Folge, Bild) für die Figur")
@@ -126,7 +126,7 @@ def main():
         print("Vormerken mit Modell")
         c.post("/api/jobs/clear")
         r = c.post("/api/jobs", json={"items": [{"id": B}], "tonie": {"ruid": FREMD, "expect": tag(FREMD)["source"],
-                                                                       "model": {"model": "b-buch", "series": "B-Buch", "episodes": "Teil 1"}}})
+                                                                       "model": {"model": "b-buch", "series": "B-Buch", "episodes": "Teil 1", "figure": True}}})
         j = wait_jobs(c, 1)[0]
         for _ in range(30):
             j = c.get("/api/jobs").json()[0]
@@ -136,6 +136,24 @@ def main():
         ms = {m["model"]: m for m in httpx.get(UP + "/_mock/models").json()}
         check(r.status_code == 200 and j["tonie_ok"] and "b-buch" in ms and ms["b-buch"].get("audio_id") and tag(FREMD)["tonie_model"] == "b-buch",
               f"nach dem Übertragen: Modell angelegt, mit der neuen TAF verknüpft, Figur zugewiesen ({j['tonie_result']})")
+
+        print("Figur bleibt erkennbar (Modell nur für den Inhalt)")
+        tg0 = tag(BOBO)
+        c.post("/api/tonies/assign", json={"ruid": BOBO, "path": path, "expect": tg0["source"], "model": {**spec, "reuse": True, "figure": False}})
+        check(tag(BOBO)["tonie_model"] == tg0["tonie_model"], "ohne „Modell der Figur ändern“: tonie_model unverändert")
+        ms0 = len(httpx.get(UP + "/_mock/models").json())
+        c.post("/api/jobs/clear")
+        c.post("/api/jobs", json={"items": [{"id": e2e.F1}]})
+        pb = next(j for j in wait_jobs(c, 1) if j["item_id"] == e2e.F1)["tafs"][0]
+        n = len(httpx.get(UP + "/_mock/tags").json()["sets"])
+        r = c.post("/api/tonies/assign", json={"ruid": BOBO, "path": pb, "expect": tag(BOBO)["source"],
+                                               "model": {"model": "einzelfolge", "series": "Einzelfolge", "link": True}})
+        ms = {m["model"]: m for m in httpx.get(UP + "/_mock/models").json()}
+        sets = httpx.get(UP + "/_mock/tags").json()["sets"][n:]
+        check(r.status_code == 200 and len(ms) == ms0 + 1 and ms["einzelfolge"].get("audio_id") and tag(BOBO)["source"] == "lib://" + pb
+              and not any(k == "tonie_model" for _, k, _ in sets),
+              f"neues Modell B mit der TAF verknüpft, Figur spielt sie und behält ihr Modell ({r.text[:120]})")
+        c.post("/api/jobs/clear")
 
         print("Alte TeddyCloud ohne eigene Modelle")
         c = start("--tc-old")

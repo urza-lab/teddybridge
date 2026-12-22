@@ -34,7 +34,7 @@ header.up{transform:translateY(-100%)}
 .grow{flex:1}
 #qBtn{position:relative;gap:6px;display:inline-flex;align-items:center}
 #qBtn.busy{border-color:var(--acc);color:var(--acc)}
-#qBtn .spin{width:14px;height:14px;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;animation:spin 1s linear infinite;display:none}
+#qBtn .spin{width:14px;height:14px;flex:none;box-sizing:border-box;aspect-ratio:1;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;animation:spin 1s linear infinite;display:none}
 #qBtn.busy .spin{display:inline-block}
 @keyframes spin{to{transform:rotate(360deg)}}
 #q{flex:1;min-width:0}
@@ -156,6 +156,25 @@ ol.list li button{min-width:36px;min-height:36px;padding:0}
 /* Zusammenstellung: Griff zum Ziehen (Finger und Maus), Pfeiltasten auf dem Griff gehen auch */
 #compList,#waitList{user-select:none;-webkit-user-select:none}
 #compList li{padding-left:4px}
+#rangeBar{position:fixed;left:12px;right:12px;bottom:calc(84px + var(--safe-b));z-index:40;max-width:616px;margin:0 auto;display:flex;align-items:center;gap:10px;
+  padding:10px 10px 10px 14px;border-radius:14px;background:var(--acc);color:#fff;font-weight:600;box-shadow:0 8px 28px rgba(0,0,0,.25)}
+#rangeBar span{flex:1}
+#rangeBar button{background:#fff;color:var(--acc);border-color:#fff}
+.rstart{outline:3px solid var(--acc);outline-offset:2px}
+.tile,.join{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}
+#selList li.chapbox{display:block;padding:4px 0 10px 28px;border-top:0}
+#selList .chapact{display:flex;gap:8px;flex-wrap:wrap;margin:2px 0 6px}
+#selList .chapact button{min-height:34px;padding:0 10px;font-size:14px}
+#selList .chapl{list-style:none;padding:0;margin:0}
+#selList .chapl li{display:flex;align-items:center;gap:8px;padding:4px 0;border-top:1px solid var(--line)}
+#selList .chapl li.joined{border-top:1px dashed var(--line);background:color-mix(in srgb,var(--acc) 5%,transparent)}
+#selList .chapl .no{width:22px;text-align:right;color:var(--mut);flex:none}
+#selList .chapl .n{flex:1;min-width:0}
+#selList .chapl .n div{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#selList .join,#compList .join{color:var(--mut);border:0;background:none}
+#selList .join[aria-pressed=true]{color:var(--acc)}
+#selList .join:disabled{visibility:hidden}
+#selList .chaps{color:var(--acc)}
 #compList li.joined{border-top:1px dashed var(--line);background:color-mix(in srgb,var(--acc) 5%,transparent)}
 #compList li.joined .no{color:var(--mut);font-weight:400}
 #compList .join{color:var(--mut);border:0;background:none}
@@ -243,7 +262,8 @@ ol.list li button{min-width:36px;min-height:36px;padding:0}
     <label class="sortw" id="sortW" title="Sortierung"><span aria-hidden="true">⇅</span><select id="sort" aria-label="Sortierung">
       <option value="addedAt:1">Zuletzt hinzugefügt</option>
       <option value="media.metadata.title:0">Titel A–Z</option>
-      <option value="media.metadata.authorName:0">Autor A–Z</option>
+      <option value="media.metadata.title:1" data-fs hidden>Titel Z–A</option>
+      <option value="media.metadata.authorName:0" data-nofs>Autor A–Z</option>
       <option value="media.duration:0" data-abs>Kürzeste zuerst</option>
       <option value="media.duration:1" data-abs>Längste zuerst</option>
     </select></label>
@@ -273,10 +293,12 @@ ol.list li button{min-width:36px;min-height:36px;padding:0}
   <div id="selBar" hidden>
     <button id="none" class="icon" aria-label="Auswahl leeren" title="Auswahl leeren">✕</button>
     <div class="info"><b id="selN"></b><small id="selDur"></small></div>
+    <button id="rangeBtn" title="Bereich: nach der zuletzt gewählten Folge die letzte antippen">Bereich</button>
     <button id="next" class="primary">Weiter</button>
   </div>
 </div>
 <div id="toast" hidden><div></div></div>
+<div id="rangeBar" hidden role="status"><span id="rangeTxt"></span><button id="rangeCancel">Abbrechen</button></div>
 
 <!-- Quelle und Bibliothek -->
 <dialog id="libSheet">
@@ -406,7 +428,7 @@ ol.list li button{min-width:36px;min-height:36px;padding:0}
       <p class="src">Die bisherige Belegung wird ersetzt (wie in TeddyCloud: zusätzlich „keine Cloud“ an, „live“ aus). Die Box übernimmt das beim nächsten Auflegen.</p>
       <div id="tmWrap" hidden>
         <label class="sw"><input type="checkbox" id="tmOn"><span class="txt"><b>Eigenes Modell</b>
-          <span class="hint">Name und Bild, mit denen TeddyCloud die Figur zeigt. Ohne Haken bleibt das Modell der Figur, wie es ist.</span></span></label>
+          <span class="hint">Ein Modell mit Serie, Folge und Bild für diesen Inhalt in TeddyCloud anlegen oder verwenden.</span></span></label>
         <div id="tmBox" hidden>
           <div class="field"><label for="tmSeries">Serie</label><input id="tmSeries" maxlength="200"></div>
           <div class="field"><label for="tmEp">Folge</label><input id="tmEp" maxlength="200"></div>
@@ -421,6 +443,8 @@ ol.list li button{min-width:36px;min-height:36px;padding:0}
               <button type="button" id="tmPicBtn">Wählen …</button><button type="button" id="tmPicClr" class="icon" aria-label="Bild entfernen" hidden>✕</button></div></div>
           <label class="sw"><input type="checkbox" id="tmLink" checked><span class="txt"><b>Diese TAF dem Modell zuordnen</b>
             <span class="hint">TeddyCloud erkennt die TAF dann als Inhalt dieses Modells, auch auf anderen Figuren.</span></span></label>
+          <label class="sw"><input type="checkbox" id="tmFig"><span class="txt"><b>Auch das Modell der Figur ändern</b>
+            <span class="hint">Die Figur zeigt dann Name und Bild dieses Modells. Ohne Haken bleibt sie erkennbar, und das Modell erscheint in TeddyCloud als Inhalt.</span></span></label>
         </div>
       </div>
     </div>
@@ -441,7 +465,7 @@ const $ = s => document.querySelector(s);
 const LANG = document.documentElement.lang==='en' ? 'en' : 'de';
 const LANG_FIXED = document.documentElement.dataset.langFixed==='1';
 const EN = {
-  "Eigenes Modell":"Custom model", "Name und Bild, mit denen TeddyCloud die Figur zeigt. Ohne Haken bleibt das Modell der Figur, wie es ist.":"Name and picture TeddyCloud shows for the figure. Without the tick, the figure keeps its model.", "Serie":"Series", "Folge":"Episode", "Modell-ID":"Model ID", "Vorhandenes verwenden (Serie, Folge und Bild bleiben)":"Use the existing one (series, episode and picture stay)", "Bild":"Picture", "kein Bild":"no picture", "Wählen …":"Choose …", "Bild entfernen":"Remove picture", "Diese TAF dem Modell zuordnen":"Link this TAF to the model", "TeddyCloud erkennt die TAF dann als Inhalt dieses Modells, auch auf anderen Figuren.":"TeddyCloud then recognizes the TAF as content of this model, also on other figures.", "Bild wählen":"Choose picture", "Modell „{id}“ gibt es schon: {name}":"Model “{id}” already exists: {name}", "Neues Modell mit der ID „{id}“":"New model with the ID “{id}”", "Diese TeddyCloud kann noch keine eigenen Modelle anlegen.":"This TeddyCloud cannot create custom models yet.", "Modell-ID: nur Kleinbuchstaben, Ziffern, - und _":"Model ID: only lowercase letters, digits, - and _", "Modell: Serie fehlt":"Model: series missing", "Lädt …":"Loading …", "Keine Bilder in diesem Ordner.":"No pictures in this folder.", "Übergeordneter Ordner":"Parent folder", "Modell „{m}“":"model “{m}”",
+  "Eigenes Modell":"Custom model", "Ein Modell mit Serie, Folge und Bild für diesen Inhalt in TeddyCloud anlegen oder verwenden.":"Create or use a model with series, episode and picture for this content in TeddyCloud.", "Serie":"Series", "Folge":"Episode", "Modell-ID":"Model ID", "Vorhandenes verwenden (Serie, Folge und Bild bleiben)":"Use the existing one (series, episode and picture stay)", "Bild":"Picture", "kein Bild":"no picture", "Wählen …":"Choose …", "Bild entfernen":"Remove picture", "Diese TAF dem Modell zuordnen":"Link this TAF to the model", "TeddyCloud erkennt die TAF dann als Inhalt dieses Modells, auch auf anderen Figuren.":"TeddyCloud then recognizes the TAF as content of this model, also on other figures.", "Bild wählen":"Choose picture", "Modell „{id}“ gibt es schon: {name}":"Model “{id}” already exists: {name}", "Neues Modell mit der ID „{id}“":"New model with the ID “{id}”", "Diese TeddyCloud kann noch keine eigenen Modelle anlegen.":"This TeddyCloud cannot create custom models yet.", "Modell-ID: nur Kleinbuchstaben, Ziffern, - und _":"Model ID: only lowercase letters, digits, - and _", "Modell: Serie fehlt":"Model: series missing", "Lädt …":"Loading …", "Keine Bilder in diesem Ordner.":"No pictures in this folder.", "Übergeordneter Ordner":"Parent folder", "Titel Z–A":"Title Z–A", "Zuletzt geändert":"Recently modified", "Bereich":"Range", "Bereich: nach der zuletzt gewählten Folge die letzte antippen":"Range: after the last selected episode, tap the final one", "Letzte Folge antippen":"Tap the last episode", "Letztes Kettenglied antippen":"Tap the last link", "Kapitel dieser Folge":"Chapters of this episode", "Ein Kapitel für diese Folge":"One chapter for this episode", "Jeder Titel ein Kapitel":"Every track a chapter", "Keine Titel gefunden.":"No tracks found.", "Auch das Modell der Figur ändern":"Also change the figure's model", "Die Figur zeigt dann Name und Bild dieses Modells. Ohne Haken bleibt sie erkennbar, und das Modell erscheint in TeddyCloud als Inhalt.":"The figure then shows this model's name and picture. Without the tick it stays recognizable, and TeddyCloud shows the model as its content.", "Modell: TAF zuordnen oder Modell der Figur ändern, sonst wird es nicht verwendet":"Model: link the TAF or change the figure's model, otherwise it is not used", "Modell „{m}“":"model “{m}”",
     'Sprache':'Language', 'Dateien':'Files', 'Bibliothek':'Library', 'Alle':'All', 'Serien':'Series', 'Sammlungen':'Collections',
   'Sortierung':'Sort order', 'Zuletzt hinzugefügt':'Recently added', 'Titel A–Z':'Title A–Z', 'Autor A–Z':'Author A–Z',
   'Kürzeste zuerst':'Shortest first', 'Längste zuerst':'Longest first', 'Suchen…':'Search…', 'Suche':'Search',
@@ -598,10 +622,12 @@ async function selectSrc(src){
   st.src=src; store('src',src); msg('');
   const nd=music(), fs=src==='fs';
   $('#tSer').textContent=T(nd?'Künstler':'Serien'); $('#tCol').textContent=T(nd?'Playlists':'Sammlungen');
-  $('#tAll').textContent=T(fs?'Ordner':'Alle'); $('#tSer').hidden=fs; $('#tCol').hidden=fs; $('#sortW').hidden=fs; st.path='-';
+  $('#tAll').textContent=T(fs?'Ordner':'Alle'); $('#tSer').hidden=fs; $('#tCol').hidden=fs; st.path='-';
   renderMix();
-  for(const o of $('#sort').options) if(o.hasAttribute('data-abs')) o.hidden=nd;
-  if(nd&&$('#sort').selectedOptions[0]?.hidden) $('#sort').value='media.metadata.title:0';
+  // Dateiquelle (#8): Name A–Z / Z–A und zuletzt geändert, nur für die Anzeige
+  for(const o of $('#sort').options) o.hidden=(o.hasAttribute('data-abs')&&(nd||fs))||(o.hasAttribute('data-nofs')&&fs)||(o.hasAttribute('data-fs')&&!fs);
+  $('#sort').options[0].textContent=T(fs?'Zuletzt geändert':'Zuletzt hinzugefügt');
+  if($('#sort').selectedOptions[0]?.hidden) $('#sort').value='media.metadata.title:0';
   st.autoText=(st.base?st.base+'/':'')+T(AUTO[src]);
   $('#mode').options[0].textContent=T('Automatisch'); showDest();
   st.libs=[]; st.lib=null; st.items=[]; $('#grid').replaceChildren(); renderLibList(); libLabel();
@@ -639,7 +665,7 @@ async function browse(path){
       if(i) c.append(' › ');
       if(i<d.crumbs.length-1){ const a=el('a',null,x.name); a.onclick=()=>browse(x.id); c.append(a); } else c.append(x.name);
     });
-    st.items=(d.here.item?[d.here]:[]).concat(d.entries); st.total=st.items.length; render();
+    st.items=(d.here.item?[d.here]:[]).concat(sortLocal(d.entries)); st.total=st.items.length; render();
     if(!st.items.length){ $('#empty').hidden=false; $('#empty').textContent=T('Keine Unterordner und keine Audiodateien.'); }
   }catch(e){msg(e.message);}
 }
@@ -670,7 +696,8 @@ async function showSeries(){
   tab('sers'); st.coll=null; $('#crumb').textContent=''; clearView();
   const g=$('#grid');
   try{
-    const sers=await api(`${B()}/libraries/${st.lib}/series`);
+    let sers=await api(`${B()}/libraries/${st.lib}/series`);
+    if($('#sort').value.startsWith('media.metadata.title')) sers=[...sers].sort((a,b)=>coll.compare(a.name||'',b.name||''));
     $('#empty').hidden=sers.length>0;
     for(const s of sers){
       const t=el('div','tile');
@@ -744,7 +771,9 @@ function render(){
     const ck=el('div','check'); ck.setAttribute('aria-hidden','true'); t.append(m, ck);
     if(it.files>st.max) t.append(el('span','badge warn',T('{n} Dateien',{n:it.files})));
     t.setAttribute('role','checkbox'); t.tabIndex=0;
-    t.onclick=e=>toggle(it,e.shiftKey); t.onkeydown=e=>{ if(e.key===' '||e.key==='Enter'){ e.preventDefault(); toggle(it,e.shiftKey);} };
+    t.onclick=e=>{ if(rangeHit('tiles',it)) return; toggle(it,e.shiftKey); };
+    if(!st.readonly) longPress(t,()=>{ if(!st.sel.has(it.id)) toggle(it,false); st.last=it.id; t.classList.add('rstart');
+      rangeAsk(T('Letzte Folge antippen'), x=>toggle(x,true), 'tiles'); }); t.onkeydown=e=>{ if(e.key===' '||e.key==='Enter'){ e.preventDefault(); toggle(it,e.shiftKey);} };
     g.append(t);
   }
   $('#empty').hidden=shown>0; $('#empty').textContent=T('Nichts gefunden.');
@@ -943,10 +972,8 @@ function renderMix(){
     const x=el('button',null,'✕'); x.setAttribute('aria-label',T('Entfernen')+': '+s.title);
     x.onclick=()=>{ const y=$('#mixSheet .sb').scrollTop; removeMix(s); $('#mixSheet .sb').scrollTop=y; };
     // Verbinden: dieser Titel kommt ins selbe Kapitel wie der vorherige (ein Kapitel = ein Sprung auf der Box)
-    const jn=el('button','join'); jn.innerHTML='<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7"/><path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/></svg>'; jn.disabled=i===0;
-    jn.setAttribute('aria-pressed',String(joined)); jn.title=T('Mit dem Titel davor zu einem Kapitel verbinden');
-    jn.setAttribute('aria-label',T('Mit dem Titel davor zu einem Kapitel verbinden')+': '+s.title);
-    jn.onclick=()=>{ const y=$('#mixSheet .sb').scrollTop; s.join=!joined; renderMix(); $('#mixSheet .sb').scrollTop=y; };
+    const jn=linkBtn(i, s.title, k=>st.mix[k].join, (k,v)=>{ st.mix[k].join=v; }, mixCtx,
+      ()=>{ const y=$('#mixSheet .sb').scrollTop; renderMix(); $('#mixSheet .sb').scrollTop=y; });
     li.append(g, el('span','no',joined?'↳':String(chap)), n, jn, x); ol.append(li);
   });
   $('#mixSend').disabled=$('#mixSave').disabled=!st.mix.length||st.readonly;
@@ -980,6 +1007,42 @@ function dragStart(e, li, box, done){
 }
 const tafStem = p => p.split('/').pop().replace(/\.taf$/i,'').replace(/ \[[^\[\]]{8}(-\d+)?\]$/,'');
 // Umschalt-Klick: alles zwischen dem zuletzt angeklickten und diesem Eintrag auswählen
+// ---------- Bereich wählen: Shift+Klick, lange drücken (Touch) oder „Bereich“, dann das Ende antippen (#3, #8)
+const rg={on:false, ctx:null, done:null};
+function rangeAsk(text, done, ctx){
+  rg.on=true; rg.ctx=ctx; rg.done=done; $('#rangeTxt').textContent=text;
+  const b=$('#rangeBar'), d=document.querySelector('dialog[open]'); (d||document.body).append(b); b.hidden=false;
+}
+function rangeOff(){ rg.on=false; rg.ctx=null; rg.done=null; $('#rangeBar').hidden=true; document.querySelectorAll('.rstart').forEach(x=>x.classList.remove('rstart')); }
+function rangeHit(ctx, x){ if(!rg.on||rg.ctx!==ctx) return false; const f=rg.done; rangeOff(); f(x); return true; }
+$('#rangeCancel').onclick=rangeOff;
+for(const d of document.querySelectorAll('dialog')) d.addEventListener('close',()=>{ if(rg.on&&rg.ctx!=='tiles') rangeOff(); });
+// Lange drücken (nur Finger/Stift): fn() statt Klick; Scrollen bricht ab
+function longPress(node, fn){
+  let tm=null, x0=0, y0=0;
+  const stop=()=>{ if(tm){ clearTimeout(tm); tm=null; } };
+  node.addEventListener('pointerdown',e=>{ if(e.pointerType==='mouse') return; x0=e.clientX; y0=e.clientY; stop();
+    tm=setTimeout(()=>{ tm=null; node._lp=true; try{ navigator.vibrate&&navigator.vibrate(15); }catch(_){} fn(); },500); });
+  node.addEventListener('pointermove',e=>{ if(tm&&Math.hypot(e.clientX-x0,e.clientY-y0)>10) stop(); });
+  for(const ev of ['pointerup','pointercancel','pointerleave']) node.addEventListener(ev,stop);
+  node.addEventListener('contextmenu',e=>{ if(node._lp||tm) e.preventDefault(); });
+  node.addEventListener('click',e=>{ if(node._lp){ node._lp=false; e.preventDefault(); e.stopImmediatePropagation(); } },true);
+}
+$('#rangeBtn').onclick=()=>{ const t=document.querySelector(`.tile[data-id="${CSS.escape(st.last||'')}"]`); if(t) t.classList.add('rstart');
+  rangeAsk(T('Letzte Folge antippen'), x=>toggle(x,true), 'tiles'); };
+// Kettenglied „mit dem Titel davor verbinden“; get/set lesen und setzen die Verbindung von Titel k, ctx merkt sich den letzten
+function linkBtn(i, title, get, set, ctx, rerender){
+  const joined=i>0&&!!get(i), jn=el('button','join'); jn.innerHTML=`<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7"/><path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/></svg>`; jn.disabled=i===0;
+  jn.setAttribute('aria-pressed',String(joined)); jn.title=T('Mit dem Titel davor zu einem Kapitel verbinden');
+  jn.setAttribute('aria-label',jn.title+': '+title);
+  const range=(a,b)=>{ for(let k=Math.max(1,Math.min(a,b)); k<=Math.max(a,b); k++) set(k,true); };  // schon verbundene bleiben
+  jn.onclick=e=>{ if(rangeHit(ctx,i)) return; if(e.shiftKey&&ctx.last!=null) range(ctx.last,i); else set(i,!joined); ctx.last=i; rerender(); };
+  longPress(jn,()=>{ set(i,true); ctx.last=i; jn.setAttribute('aria-pressed','true'); jn.classList.add('rstart');
+    rangeAsk(T('Letztes Kettenglied antippen'), j=>{ range(i,j); ctx.last=j; rerender(); }, ctx); });
+  return jn;
+}
+const mixCtx={last:null};
+
 function toggle(it, range){
   const vis=visibleItems(), a=vis.findIndex(x=>x.id===st.last), b=vis.findIndex(x=>x.id===it.id);
   const add=x=>{ if(!st.sel.has(x.id)) st.sel.set(x.id,{...x,source:st.src,lib:st.lib}); };
@@ -1015,15 +1078,49 @@ function renderSelList(){
   }
   const bundle=st.sel.size>=2&&$('#bundle').checked, arr=[...st.sel.values()];
   arr.forEach((it,i)=>{
-    const li=el('li'); const n=el('div','n');
-    n.append(el('div',null,it.title), el('small',null,[it.duration?dur(it.duration):'', it.files!=null?T('{n} Dateien',{n:it.files}):''].filter(Boolean).join(' · ')));
+    const li=el('li'); const n=el('div','n'), nch=chapCount(it);
+    const sm=el('small',null,[it.duration?dur(it.duration):'', it.files!=null?T('{n} Dateien',{n:it.files}):''].filter(Boolean).join(' · '));
+    if(nch) sm.append(' · ', el('span','chaps',T('{n} Kapitel',{n:nch})));
+    n.append(el('div',null,it.title), sm);
     if(bundle) li.append(el('span','no',String(i+1)));
     li.append(n);
+    if(!st.readonly){  // eigene Kapitel für diese Folge
+      const cb=el('button','icon'); cb.innerHTML=`<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7"/><path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/></svg>`; cb.title=T('Kapitel dieser Folge'); cb.setAttribute('aria-label',T('Kapitel dieser Folge')+': '+it.title);
+      cb.setAttribute('aria-expanded',String(!!it._open)); if(nch) cb.classList.add('primary');
+      cb.onclick=()=>{ it._open=!it._open; renderSelList(); if(it._open&&!it._tracks) loadChap(it); };
+      li.append(cb);
+    }
     if(bundle) li.append(...moveBtns(arr, i, a=>{ st.sel=new Map(a.map(x=>[x.id,x])); markTiles(); }));
     const x=el('button',null,'✕'); x.setAttribute('aria-label',T('Entfernen'));
     x.onclick=()=>{ st.sel.delete(it.id); markTiles(); if(!st.sel.size) $('#sendSheet').close(); };
     li.append(x); ol.append(li);
+    if(it._open) ol.append(chapBox(it));
   });
+}
+// Eigene Kapitel einer Folge: it.joins[k] = Titel k kommt ins Kapitel davor (Reihenfolge wie /api/tracks)
+const chapCount=it=>it.joins&&it.joins.some((j,k)=>k&&j)?it.joins.filter((j,k)=>!k||!j).length:0;
+async function loadChap(it){
+  try{ const d=await loadTracks(it); it._tracks=d.tracks; if(!it.joins||it.joins.length!==d.tracks.length) it.joins=d.tracks.map(()=>false); }
+  catch(e){ it._tracks=[]; it._err=e.message; }
+  renderSelList();
+}
+function chapBox(it){
+  const li=el('li','chapbox'), box=$('#sendSheet .sb'), keep=()=>{ const y=box.scrollTop; renderSelList(); box.scrollTop=y; };
+  if(!it._tracks){ li.append(el('small','hint',T('Lädt …'))); return li; }
+  if(it._err||!it._tracks.length){ li.append(el('small','hint',it._err||T('Keine Titel gefunden.'))); return li; }
+  const act=el('div','chapact');
+  const one=el('button',null,T('Ein Kapitel für diese Folge')); one.onclick=()=>{ it.joins=it.joins.map((j,k)=>k>0); keep(); };
+  const each=el('button',null,T('Jeder Titel ein Kapitel')); each.onclick=()=>{ it.joins=it.joins.map(()=>false); keep(); };
+  act.append(one, each); li.append(act);
+  const ol=el('ol','chapl'); it._ctx=it._ctx||{last:null}; let chap=0;
+  it._tracks.forEach((tr,k)=>{
+    const joined=k>0&&!!it.joins[k]; if(!joined) chap++;
+    const r=el('li',joined?'joined':null), n=el('div','n'); n.append(el('div',null,tr.title), el('small',null,tr.duration?clock(tr.duration):''));
+    r.append(el('span','no',joined?'↳':String(chap)), n, linkBtn(k, tr.title, j=>it.joins[j], (j,v)=>{ it.joins[j]=v; }, it._ctx, keep));
+    ol.append(r);
+  });
+  li.append(ol);
+  return li;
 }
 // Tonie gleich beim Übertragen vormerken (nur wenn genau ein Auftrag entsteht)
 const selKey=()=>st.sendComp?'comp':[...st.sel.keys()].sort().join('|');
@@ -1071,7 +1168,7 @@ async function send(){
   const mode=$('#mode').value, custom=mode==='custom';
   const subfolder=custom?$('#folder').value.trim():mode.startsWith('r:')?mode.slice(2):null;
   if(custom&&!subfolder) return sendErr(T('Bitte Unterordner angeben.'), $('#folder'));
-  let items=[...st.sel.values()].map(it=>({id:it.id,title:it.title,files:it.files,source:it.source||'abs',lib:it.lib,kind:it.kind||'album',artist:(it.series||it.author||it.artist||'').slice(0,200)}));
+  let items=[...st.sel.values()].map(it=>({id:it.id,title:it.title,files:chapCount(it)||it.files,source:it.source||'abs',lib:it.lib,kind:it.kind||'album',artist:(it.series||it.author||it.artist||'').slice(0,200),joins:chapCount(it)?it.joins:null}));
   if(comp) items=[{id:'custom',title:$('#mixName').value.trim(),files:st.mix.length,source:'mix',kind:'tracks',
     tracks:st.mix.map(({source,lib,id,track,title,join},i)=>({source,lib,id,track,title:title.slice(0,500),join:!!(i&&join)}))}];
   const bundle=items.length>=2&&$('#bundle').checked?$('#bundleName').value.trim():null;
@@ -1087,7 +1184,7 @@ async function send(){
     if(choice==='skip') items=items.filter(it=>!(it.files>st.max)); else if(choice==='merge') merge=true; else split=true;
     if(!items.length) return sendErr(T('Nichts zu übertragen.'));
   }
-  items=items.map(it=>({id:it.id,title:it.title,artist:it.artist||'',source:it.source,kind:it.kind,tracks:it.tracks||[],lib:['nd','plex','fs'].includes(it.source)?String(it.lib):null,split:split&&it.files>st.max,merge:merge&&it.files>st.max,parts_min:parts?60:0}));
+  items=items.map(it=>({id:it.id,title:it.title,artist:it.artist||'',joins:it.joins||null,source:it.source,kind:it.kind,tracks:it.tracks||[],lib:['nd','plex','fs'].includes(it.source)?String(it.lib):null,split:split&&it.files>st.max,merge:merge&&it.files>st.max,parts_min:parts?60:0}));
   const one=bundle||items.length===1;
   const tonie=one&&st.sendTonie?{ruid:st.sendTonie.ruid,expect:st.sendTonie.expect,model:st.sendTonie.model||null}:null;
   $('#send').disabled=true;
@@ -1130,7 +1227,7 @@ function tmPicShow(){
 }
 function tmReset(){
   const m=tn.meta||{}; $('#tmOn').checked=false; $('#tmBox').hidden=true; tm.touched=false; tm.pic='';
-  $('#tmSeries').value=m.series||m.title||''; $('#tmEp').value=m.series?(m.title||''):''; $('#tmLink').checked=true;
+  $('#tmSeries').value=m.series||m.title||''; $('#tmEp').value=m.series?(m.title||''):''; $('#tmLink').checked=true; $('#tmFig').checked=false;
   document.querySelector('input[name=tmUse][value=reuse]').checked=true;
   $('#tmWrap').hidden=st.readonly||!tm.supported; tmUpdate();
 }
@@ -1153,7 +1250,8 @@ function tmSpec(){
   if(f&&!reuse) id=freeId(id,(tm.models||[]).map(m=>m.model));
   if(!/^[a-z0-9][a-z0-9_-]{0,63}$/.test(id)) throw new Error(T('Modell-ID: nur Kleinbuchstaben, Ziffern, - und _'));
   if(!reuse&&!$('#tmSeries').value.trim()) throw new Error(T('Modell: Serie fehlt'));
-  return {model:id, series:$('#tmSeries').value.trim(), episodes:$('#tmEp').value.trim(), pic:reuse?'':tm.pic, reuse, link:$('#tmLink').checked};
+  if(!$('#tmLink').checked&&!$('#tmFig').checked) throw new Error(T('Modell: TAF zuordnen oder Modell der Figur ändern, sonst wird es nicht verwendet'));
+  return {model:id, series:$('#tmSeries').value.trim(), episodes:$('#tmEp').value.trim(), pic:reuse?'':tm.pic, reuse, link:$('#tmLink').checked, figure:$('#tmFig').checked};
 }
 async function ipOpen(dir){
   $('#ipPath').textContent='custom_img/'+(dir?dir+'/':''); $('#ipMsg').textContent=T('Lädt …');
@@ -1330,7 +1428,23 @@ $('#tSer').onclick=()=>{store('tab_'+st.src,'sers'); $('#q').value='';st.q='';sh
 $('#tCol').onclick=()=>{store('tab_'+st.src,'cols'); $('#q').value='';st.q='';showCols();};
 $('#onlyNew').onchange=()=>{ store('tb_only_new',$('#onlyNew').checked?'1':'0'); render(); };
 $('#onlyNew').checked=load('tb_only_new')==='1';
-$('#sort').onchange=e=>{store('sort',e.target.value); $('#q').value=''; st.q=''; showAll();};
+// Sortieren gilt für die aktuelle Ansicht (#12): Alle -> Server, sonst die geladene Liste
+const coll=new Intl.Collator(undefined,{sensitivity:'base',numeric:true});
+function sortLocal(items){
+  const [k,desc]=$('#sort').value.split(':'), d=desc==='1'?-1:1;
+  const f={'addedAt':x=>x.added||0,'media.metadata.title':x=>x.title||'','media.metadata.authorName':x=>x.author||'','media.duration':x=>x.duration||0}[k];
+  if(!f) return items;
+  return [...items].sort((a,b)=>{ const va=f(a), vb=f(b); const c=typeof va==='string'?coll.compare(va,vb):va-vb; return c*d||coll.compare(a.title||'',b.title||''); });
+}
+$('#sort').onchange=async e=>{
+  store('sort',e.target.value);
+  const v=st.view;
+  if(v==='all'){ $('#q').value=''; st.q=''; return showAll(); }
+  if(v==='sers') return showSeries();
+  if(v==='cols'&&!music()) return showCols();
+  if(v==='ser') while(st.items.length<st.total){ const n=st.items.length; st.page++; await loadPage(); if(st.items.length===n) break; }  // alles laden, dann sortieren
+  st.items=sortLocal(st.items); render();
+};
 $('#more').onclick=()=>{st.page++; loadPage();};
 let qTimer; $('#q').oninput=e=>{clearTimeout(qTimer); qTimer=setTimeout(()=>search(e.target.value.trim()),350);};
 $('#q').onkeydown=e=>{ if(e.key==='Enter') e.target.blur(); };  // Tastatur auf dem Handy schliessen

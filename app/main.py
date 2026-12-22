@@ -2,6 +2,7 @@
 import asyncio
 import base64
 import binascii
+import datetime
 import hashlib
 import hmac
 import logging
@@ -317,7 +318,7 @@ def simplify(it):
     return {"id": iid, "source": "abs", "mark": id8(iid), "title": md.get("title") or "", "author": author,
             "series": series, "duration": m.get("duration") or 0, "files": nfiles,
             "hasCover": bool(m.get("coverPath")), "cover": f"/api/cover/{iid}" if m.get("coverPath") else None,
-            "seq": series_seq(md)}
+            "seq": series_seq(md), "added": num(it.get("addedAt")) / 1000}
 
 
 def simplify_nd(a):
@@ -326,7 +327,7 @@ def simplify_nd(a):
     return {"id": aid, "source": "nd", "mark": id8(aid, "nd"), "title": a.get("name") or "",
             "author": a.get("artist") or a.get("displayArtist") or "", "series": str(a.get("year") or ""),
             "duration": a.get("duration") or 0, "files": a.get("songCount"), "hasCover": bool(cov),
-            "cover": f"/api/nd/cover/{cov}" if cov else None, "seq": None}
+            "cover": f"/api/nd/cover/{cov}" if cov else None, "seq": None, "added": iso_ts(a.get("created"))}
 
 
 @app.get("/")
@@ -580,13 +581,21 @@ def simplify_song(s):
             "cover": f"/api/nd/cover/{cov}" if cov else None}
 
 
+def iso_ts(v):
+    """ISO-Zeit (Subsonic „created“) -> Unix-Sekunden, 0 wenn unbekannt."""
+    try:
+        return datetime.datetime.fromisoformat(str(v).replace("Z", "+00:00")).timestamp()
+    except (TypeError, ValueError):
+        return 0
+
+
 def simplify_playlist(p):
     pid = p.get("id") or ""
     cov = p.get("coverArt")
     return {"id": pid, "source": "nd", "kind": "playlist", "mark": id8(pid, "nd", "playlist"),
             "title": p.get("name") or "", "author": p.get("owner") or "", "series": "Playlist",
             "duration": p.get("duration") or 0, "files": p.get("songCount"), "hasCover": bool(cov),
-            "cover": f"/api/nd/cover/{cov}" if cov else None, "seq": None}
+            "cover": f"/api/nd/cover/{cov}" if cov else None, "seq": None, "added": iso_ts(p.get("created"))}
 
 
 @app.get("/api/nd/libraries/{lib}/search")
@@ -657,7 +666,7 @@ def simplify_plex(a, kind="album"):
     return {"id": rk, "source": "plex", "kind": kind, "mark": id8(rk, "plex", kind), "title": a.get("title") or "",
             "author": "" if pl else a.get("parentTitle") or "", "series": "Playlist" if pl else str(a.get("year") or ""),
             "duration": num(a.get("duration")) / 1000, "files": num(a.get("leafCount")) or None, "hasCover": bool(cov),
-            "cover": f"/api/plex/cover/{cov}" if cov else None, "seq": None}
+            "cover": f"/api/plex/cover/{cov}" if cov else None, "seq": None, "added": num(a.get("addedAt"))}
 
 
 @app.get("/api/plex/libraries")
@@ -797,6 +806,7 @@ class ModelSpec(BaseModel):
     pic: str = Field("", max_length=500)
     reuse: bool = False  # Modell mit dieser ID gibt es schon: so lassen und nur verwenden
     link: bool = True    # Audio-ID und Hash der TAF dem Modell zuordnen
+    figure: bool = False  # auch der Figur dieses Modell geben (sonst bleibt sie erkennbar, das Modell gilt nur für den Inhalt)
 
     @field_validator("pic")
     @classmethod
@@ -855,6 +865,7 @@ class JobItem(BaseModel):
     id: str = Field(pattern=FSID)  # Dateiquelle: base64url des relativen Pfads, sonst max. 64 Zeichen (unten geprüft)
     title: str = Field("", max_length=500)
     artist: str = Field("", max_length=200)  # Serie/Autor/Künstler: nur als Vorschlag für ein eigenes Modell
+    joins: list[bool] | None = Field(None, max_length=3000)  # eigene Kapitel: je Titel (wie /api/tracks) „mit dem davor verbinden“
     split: bool = False
     merge: bool = False  # >99 Dateien: kürzeste Nachbarn zu einer TAF zusammenfügen (statt aufteilen)
     parts_min: int = Field(0, ge=0, le=600)  # >0: in Teile von etwa so vielen Minuten aufteilen (Oberfläche: 60)
@@ -1080,7 +1091,7 @@ def assign_tonie(ruid, path, expect, model=None):
         cur = _current(ruid, expect)
         if model:  # zuerst: scheitert das Modell, bleibt die Figur unverändert
             mid = models.apply(TC, model, path)
-            if cur["model"] != mid:
+            if model.get("figure") and cur["model"] != mid:
                 TC.set_tag(ruid, "tonie_model", mid)
         if cur["source"] != new:
             TC.set_tag(ruid, "source", new)
@@ -1095,7 +1106,8 @@ def assign_tonie(ruid, path, expect, model=None):
     if cur["source"] != new:
         log.info("Tonie %s (%s) zugewiesen: Quelle %r -> %r", ruid, cur["name"], cur["source"] or "", new)
     if mid:
-        log.info("Tonie %s: Modell %s (%s)", ruid, mid, "verknüpft mit der TAF" if model.get("link") else "ohne Audio")
+        log.info("Tonie %s: Modell %s (%s, %s)", ruid, mid, "verknüpft mit der TAF" if model.get("link") else "ohne Audio",
+                 "auch für die Figur" if model.get("figure") else "Figur behält ihr Modell")
     return {"name": cur["name"], "old": cur["source"], "new": new, "model": mid}
 
 

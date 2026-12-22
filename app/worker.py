@@ -77,6 +77,27 @@ def id8(item_id, source="abs", kind="album", songs=None):
     return ("p" if kind == "playlist" else "n") + item_id[:7]
 
 
+def joins_key(joins):
+    """Eigene Kapitel als Text für Kennzeichen: Positionen der verbundenen Titel, "" ohne Verbindungen."""
+    return ",".join(str(k) for k, j in enumerate(joins or []) if k and j)
+
+
+def apply_joins(pieces, joins_by_book, titles):
+    """Eigene Kapitel einzelner Hörbücher/Alben auf die Stücke übertragen ('join' = ins Kapitel davor).
+    Passt die Zahl der Titel nicht mehr (Quelle geändert), bleibt das Hörbuch wie es ist -> Hinweise."""
+    notes = []
+    for b, joins in joins_by_book.items():
+        if not joins_key(joins):
+            continue
+        ps = [p for p in pieces if p.get("book", 0) == b]
+        if len(ps) != len(joins):
+            notes.append(t("eigene Kapitel für „{t}“ nicht übernommen (Titel haben sich geändert)", t=titles.get(b, "")))
+            continue
+        for k, p in enumerate(ps):
+            p["join"] = bool(k and joins[k])
+    return notes
+
+
 def tracks_mark(tracks):
     """Kennzeichen einer Zusammenstellung: 't' (kommt in Hex nie vor) + Hash über die Titelfolge."""
     # „+“ = mit dem vorherigen Titel in einem Kapitel; ohne Verbindungen bleibt das Kennzeichen wie vor 1.8
@@ -408,12 +429,18 @@ class Queue:
         sub = clean_folder(subfolder) if subfolder else None
         if bundle:
             key = ";".join(f"{i.get('source') or 'abs'}:{i.get('lib') or ''}:{i['id']}:{i.get('kind') or 'album'}"
-                           + (":" + ",".join(i.get("songs") or []) if i.get("songs") else "") for i in items)
+                           + (":" + ",".join(i.get("songs") or []) if i.get("songs") else "")
+                           + (":j" + joins_key(i.get("joins")) if joins_key(i.get("joins")) else "") for i in items)
             items = [{"id": "bundle", "title": bundle, "source": "mix", "kind": "bundle", "items": list(items),
                       "mark": "k" + hashlib.sha1(key.encode()).hexdigest()[:7]}]  # 'k' kommt in Hex nie vor
         for it in items:
             if it.get("kind") == "tracks":
                 it["mark"] = tracks_mark(it["tracks"])
+            elif it.get("kind") != "bundle" and joins_key(it.get("joins")):
+                # eigene Kapitel: eigene TAF neben der ohne ('j' kommt in Hex nie vor)
+                plain = self.fs.mark(it.get("lib"), it["id"]) if it.get("source") == "fs" else \
+                    id8(it["id"], it.get("source") or "abs", it.get("kind") or "album", it.get("songs"))
+                it["mark"] = "j" + hashlib.sha1(f"{plain}:{joins_key(it['joins'])}".encode()).hexdigest()[:7]
         with self.lock:
             if tonie:  # tonie: gleich vormerken (nur bei genau einem Auftrag; main prüft das)
                 other = next((j for j in self.jobs.values() if j["state"] not in FINAL
@@ -428,7 +455,7 @@ class Queue:
                     "id": jid, "batch": bid, "item_id": it["id"], "title": it.get("title") or it["id"], "artist": it.get("artist") or "",
                     "source": it.get("source") or "abs", "lib": it.get("lib"),
                     "kind": it.get("kind") or "album", "songs": list(it.get("songs") or []),
-                    "items": it.get("items") or [], "tracks": it.get("tracks") or [],
+                    "items": it.get("items") or [], "tracks": it.get("tracks") or [], "joins": list(it.get("joins") or []),
                     "mark": it.get("mark") or (self.fs.mark(it.get("lib"), it["id"]) if it.get("source") == "fs" else
                              id8(it["id"], it.get("source") or "abs", it.get("kind") or "album", it.get("songs"))),
                     "subfolder": sub, "split": bool(it.get("split")), "merge": bool(it.get("merge")),
@@ -622,7 +649,7 @@ class Queue:
         title, parts, files, root_real = self.fs.item(job.get("lib"), job["item_id"])
         out = [{"ext": os.path.splitext(p)[1].lstrip("."), "dur": 0, "size": _size(p), "name": shown(os.path.basename(p)),
                 "fetch": (lambda path, src=p: self.fs.copy(root_real, src, path))} for p in files]
-        if len(out) == 1 and chapters.available():  # eine Datei (m4b o. ä.): Kapitel direkt lesen
+        if len(out) == 1 and chapters.available():  # eine Datei (m4b o. ä.): Kapitel direkt lesen (wie tracks._fs)
             try:
                 out[0]["chapters"], out[0]["dur"] = chapters.probe(files[0])
             except ApiError as e:
@@ -712,7 +739,12 @@ class Queue:
         clean = clean_name(numbered(title, seq))
         pieces = picked or expand(files)
         chunks, split_note, chap_note = None, None, None
-        if job.get("chapter_min"):
+        joins_by_book = {b: it.get("joins") for b, it in enumerate(job["items"])} if bundle else {0: job.get("joins")}
+        own_chapters = not picked and not by_time and any(joins_key(j) for j in joins_by_book.values())
+        if own_chapters:
+            titles = {b: it.get("title") or "" for b, it in enumerate(job["items"])} if bundle else {0: title}
+            chap_note = "; ".join(apply_joins(pieces, joins_by_book, titles)) or None
+        elif job.get("chapter_min"):
             before = len(pieces)
             pieces = subdivide(pieces, job["chapter_min"] * 60, only_whole=True)
             if len(pieces) > before:

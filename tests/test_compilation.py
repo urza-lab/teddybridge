@@ -164,6 +164,29 @@ def main():
             check(j["state"] == "done" and len(secs) == 2 and all(abs(x - y) < 0.4 for x, y in zip(secs, [17, 5])),
                   f"m4b-Kapitel und MP3 zu einem Kapitel verbunden ({secs} {j['error'] or ''})")
             check(run("Kapitel verbunden", [J(ch[0]), J(ch[1]), J(ft[0]), ch[2]])["state"] == "skipped", "dieselben Kapitel nochmals: übersprungen")
+
+            print("Eigene Kapitel je Hörbuch (ohne Zusammenstellung)")
+
+            def job(items, **kw):
+                c.post("/api/jobs/clear")
+                r = c.post("/api/jobs", json={"items": items, **kw})
+                assert r.status_code == 200, r.text
+                j = wait_jobs(c, 1)[0]
+                kd = os.path.join(keep, (j["tafs"][0] if j["tafs"] else "").replace("/", "_"))
+                secs = [round(ta.decoded_seconds(os.path.join(kd, n))[0]) for n in sorted(os.listdir(kd))] if os.path.isdir(kd) else []
+                return j, secs
+
+            j, secs = job([{"id": M4B, "source": "abs", "joins": [False, True, False]}])
+            check(j["state"] == "done" and secs == [10, 5] and j["mark"].startswith("j"), f"m4b: Kapitel 1+2 verbunden, eigene TAF ({secs} {j['mark']} {j['error'] or ''})")
+            j, secs = job([{"id": M4B, "source": "abs", "joins": [True, False, False]}])
+            check(j["state"] == "done" and secs == [4, 6, 5] and not j["mark"].startswith("j"), "„verbinden“ nur beim ersten Titel: wie ohne Kapitel")
+            gt = tracks("fs", tag, lib="0")
+            j, secs = job([{"id": M4B, "source": "abs", "joins": [False, True, True]},
+                           {"id": tag, "source": "fs", "lib": "0", "joins": [False, True]}], bundle="Zwei Folgen")
+            check(j["state"] == "done" and len(gt) == 2 and secs == [15, 22],
+                  f"als eine TAF: Folge 1 ein Kapitel, Folge 2 auch eines; jede Folge beginnt ein neues Kapitel ({secs} {len(gt)} {j['error'] or ''})")
+            j, secs = job([{"id": tag, "source": "fs", "lib": "0", "joins": [False, True, True]}])
+            check(j["state"] == "done" and len(secs) == 2 and "nicht übernommen" in (j.get("note") or ""), f"Titelzahl passt nicht: Hinweis, Kapitel wie bisher ({j.get('note')})")
         log.flush()
         check("Traceback" not in open(os.path.join(tmp, "app.log")).read() and src is not None, "keine unerwarteten Ausnahmen")
     finally:
