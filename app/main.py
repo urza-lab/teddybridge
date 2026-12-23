@@ -804,6 +804,7 @@ class ModelSpec(BaseModel):
     series: str = Field("", max_length=200)
     episodes: str = Field("", max_length=200)
     pic: str = Field("", max_length=500)
+    cover: str = Field("", max_length=300)  # Cover des Eintrags (teddybridge-Adresse) als Bild hochladen, wenn kein pic
     reuse: bool = False  # Modell mit dieser ID gibt es schon: so lassen und nur verwenden
     link: bool = True    # Audio-ID und Hash der TAF dem Modell zuordnen
     figure: bool = False  # auch der Figur dieses Modell geben (sonst bleibt sie erkennbar, das Modell gilt nur für den Inhalt)
@@ -883,6 +884,7 @@ class JobRequest(BaseModel):
     bundle: str | None = Field(None, max_length=120)  # Name einer Sammel-TAF: alle items in *eine* TAF
     chapter_min: int = Field(0, ge=0, le=120)  # Dateien ohne Kapitelmarken: etwa alle n min ein Kapitel (0 = aus)
     tonie: ReserveRequest | None = None  # gleich beim Einreihen vormerken (nur bei genau einem Auftrag)
+    model: ModelSpec | None = None       # eigenes Modell ohne Figur: nach dem Übertragen anlegen/verknüpfen (#7)
 
 
 @app.post("/api/jobs")
@@ -957,6 +959,13 @@ def submit(req: JobRequest):
     if sub:
         clean_folder(sub)
     tonie = None
+    model = req.model.model_dump() if req.model else None
+    if model:
+        if len(req.items) != 1 and bundle is None:
+            raise HTTPException(422, t("Eigenes Modell geht nur bei einem einzelnen Auftrag"))
+        if req.tonie and req.tonie.ruid:
+            raise HTTPException(422, t("Modell mit Figur: im Tonie-Teil angeben"))
+        model["figure"] = False  # ohne Figur wird keine Figur verändert
     if req.tonie and req.tonie.ruid:
         if len(req.items) != 1 and bundle is None:
             raise HTTPException(422, t("Tonie vormerken geht nur bei einem einzelnen Auftrag"))
@@ -968,7 +977,7 @@ def submit(req: JobRequest):
                  "model": req.tonie.model.model_dump() if req.tonie.model else None}
     try:
         bid = QUEUE.submit([i.model_dump() for i in req.items], sub, bundle=bundle, chapter_min=req.chapter_min,
-                           tonie=tonie)
+                           tonie=tonie, model=model)
     except Reserved as e:
         raise HTTPException(409, t("„{name}“ ist schon für „{title}“ vorgemerkt", name=tonie["name"], title=str(e))) from None
     if tonie:
@@ -1077,6 +1086,26 @@ def _current(ruid, expect):
     return cur
 
 
+COVER_RE = re.compile(r"^/api/(?:cover/(?P<abs>[^/]+)|nd/cover/(?P<nd>[^/]+)|plex/cover/(?P<plex>[^/]+)|"
+                      r"fs/libraries/(?P<lib>\d+)/cover/(?P<fs>[^/]+))$")
+
+
+def _with_cover(model):
+    """Cover für ein neues Modell holen (dieselben Wege wie die Kachelbilder). Ohne Cover: Modell ohne Bild."""
+    if not model or model.get("pic") or model.get("reuse") or not model.get("cover"):
+        return model
+    m = COVER_RE.match(model["cover"])
+    try:
+        r = (cover(m["abs"]) if m["abs"] else nd_cover(m["nd"]) if m["nd"] else plex_cover(m["plex"]) if m["plex"]
+             else fs_cover(m["lib"], m["fs"])) if m else None
+    except (HTTPException, ApiError) as e:
+        log.warning("Cover für Modell %s nicht geladen: %s", model["model"], e)
+        r = None
+    if r is not None and r.status_code == 200 and r.media_type.startswith("image/") and r.media_type != "image/svg+xml":
+        return {**model, "_cover": (r.body, r.media_type)}
+    return model
+
+
 def assign_tonie(ruid, path, expect, model=None):
     """Eine eigene TAF einer bestehenden Figur zuweisen (wie die TeddyCloud-Oberfläche). -> {name, old, new, model}
     model: {model, series, episodes, pic, reuse, link} – vorher ein eigenes Modell anlegen/verwenden und der Figur geben."""
@@ -1090,7 +1119,7 @@ def assign_tonie(ruid, path, expect, model=None):
     with _assign_lock:
         cur = _current(ruid, expect)
         if model:  # zuerst: scheitert das Modell, bleibt die Figur unverändert
-            mid = models.apply(TC, model, path)
+            mid = models.apply(TC, _with_cover(model), path)
             if model.get("figure") and cur["model"] != mid:
                 TC.set_tag(ruid, "tonie_model", mid)
         if cur["source"] != new:
@@ -1191,8 +1220,21 @@ def job_tonie(jid: int, req: ReserveRequest):
 
 
 def _auto_assign(jid, job):
-    """Aufruf aus dem Worker, wenn ein Auftrag mit vorgemerktem Tonie fertig/übersprungen ist."""
+    """Aufruf aus dem Worker, wenn ein Auftrag mit vorgemerktem Tonie oder eigenem Modell fertig/übersprungen ist."""
     tn, tafs = job["tonie"], job.get("tafs") or []
+    if not tn:  # nur ein Modell, keine Figur: anlegen bzw. mit der TAF verknüpfen, kein Tag wird verändert
+        m = job["model"]
+        try:
+            if m.get("link") and not tafs:
+                raise ApiError(t("keine TAF gefunden"))
+            mid = models.apply(TC, _with_cover(m), tafs[0] if tafs else "")
+            res, ok = t("Modell „{m}“ {what}", m=mid, what=t("mit der TAF verknüpft") if m.get("link") else
+                        t("verwendet") if m.get("reuse") else t("angelegt")), True
+        except ApiError as e:
+            res, ok = t("Modell nicht angelegt: {err}", err=str(e)), False
+            log.warning("Auftrag %s: %s", jid, res)
+        QUEUE._set(jid, tonie_result=res, tonie_ok=ok)
+        return
     try:
         if not tafs:
             raise AssignError(404, t("keine TAF gefunden"))
@@ -1212,6 +1254,30 @@ QUEUE.on_final = _auto_assign
 @app.get("/api/jobs")
 def jobs():
     return QUEUE.snapshot()
+
+
+@app.post("/api/jobs/{jid}/stop")
+def job_stop(jid: int):
+    """Laufenden Auftrag an der nächsten sicheren Stelle anhalten (ein laufendes Umwandeln wird fertig)."""
+    if READONLY:
+        raise HTTPException(403, t("Nur-Lese-Modus: Übertragen ist deaktiviert"))
+    why = QUEUE.stop(jid)
+    if why == "missing":
+        raise HTTPException(404, t("Auftrag nicht gefunden"))
+    if why == "notrunning":
+        raise HTTPException(409, t("Dieser Auftrag läuft nicht"))
+    return {"ok": True}
+
+
+@app.post("/api/jobs/stop-all")
+def jobs_stop_all():
+    """Laufenden Auftrag anhalten und alle wartenden abbrechen. -> {stopped, cancelled}"""
+    if READONLY:
+        raise HTTPException(403, t("Nur-Lese-Modus: Übertragen ist deaktiviert"))
+    jobs = QUEUE.snapshot()
+    cancelled = sum(1 for j in jobs if j["state"] == "waiting" and QUEUE.cancel(j["id"]) is None)
+    stopped = sum(1 for j in jobs if j["state"] not in ("waiting", *FINAL) and QUEUE.stop(j["id"]) is None)
+    return {"stopped": stopped, "cancelled": cancelled}
 
 
 @app.post("/api/jobs/{jid}/cancel")

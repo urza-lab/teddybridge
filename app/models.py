@@ -77,6 +77,10 @@ def apply(tc, spec, path):
                  "title": f"{series} - {episodes}" if episodes else series}
         if spec.get("pic"):
             entry["pic"] = spec["pic"]
+        elif spec.get("_cover"):  # Cover des Hörbuchs/Albums als Bild übernehmen (#7, automatisch)
+            data, ctype = spec["_cover"]
+            ext = {"image/png": ".png", "image/webp": ".webp", "image/gif": ".gif"}.get(ctype, ".jpg")
+            entry["pic"] = tc.upload_img(data, f"teddybridge-{model}{ext}")
     if spec.get("link"):
         parent, _, name = path.rpartition("/")
         hdr = tc.taf_header(parent, name) or {}

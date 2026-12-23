@@ -494,7 +494,7 @@ class TcHandler(Base):
                 tg[k] = v == "true"
             TcHandler.tag_sets.append((ruid, k, v))
             return self.send(200, "OK")
-        if not self._lib(q):
+        if not (u.path == "/api/fileUpload" and q.get("special") == "custom_img") and not self._lib(q):
             return
         try:
             if u.path == "/api/dirCreate":
@@ -507,7 +507,12 @@ class TcHandler(Base):
                 os.mkdir(d)
                 return self.send(200, "OK", extra={"rel": rel})
             if u.path == "/api/fileUpload":
-                d = self._resolve(q.get("path", ""))
+                if q.get("special") == "custom_img":  # wie die echte: Bilder für eigene Modelle unter www/custom_img
+                    d = os.path.normpath(os.path.join(TcHandler.www, "custom_img", q.get("path", "").strip("/")))
+                    if not d.startswith(os.path.join(TcHandler.www, "custom_img")):
+                        return self.send(403, "outside")
+                else:
+                    d = self._resolve(q.get("path", ""))
                 if not os.path.isdir(d):
                     return self.send(500, "target dir missing")
                 raw = b"Content-Type: " + self.headers["Content-Type"].encode() + b"\r\n\r\n" + self.body()
