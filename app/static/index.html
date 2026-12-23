@@ -408,6 +408,8 @@ button.danger,.link.danger{color:var(--err);border-color:var(--err)}
   <div class="sb">
     <p id="savedWarn" class="err" hidden>Kein dauerhafter Speicher (Docker: Volume für /config einhängen): Die Listen gehen beim nächsten Neustart verloren.</p>
     <ol class="list" id="savedList"></ol>
+    <h4 id="recHead" hidden>Übertragene TAFs</h4>
+    <ol class="list" id="recList" hidden></ol>
     <p class="hint">Gespeichert wird nur die Titelliste. Nach dem Ändern entsteht beim Übertragen eine neue TAF; die bisherige bleibt in TeddyCloud, bis du sie dort löschst.</p>
   </div>
 </dialog>
@@ -510,7 +512,9 @@ const EN = {
   'Nur für Dateien ohne Kapitelmarken (z. B. eine lange MP3): etwa alle so viele Minuten ein Kapitel, geschnitten in einer Sprechpause. Leer = aus.':'Only for files without chapter marks (e.g. one long MP3): a chapter about every this many minutes, cut in a pause. Empty = off.',
   'Pausen suchen …':'finding pauses …', 'Bitte 3–120 min für die Kapitel angeben oder leer lassen.':'Please enter 3–120 min for chapters or leave it empty.',
   'Lange Hörbücher in mehrere TAFs von etwa 60 min aufteilen („Teil 01 von 12“), geschnitten an Datei- bzw. Kapitelgrenzen. Unter ca. 90 min bleibt es eine TAF.':'Split long audiobooks into several TAFs of about 60 min (“Part 01 of 12”), cut at file or chapter boundaries. Below about 90 min it stays one TAF.', 'Name der TAF':'Name of the TAF', 'Auswahl leeren':'Clear selection',
-  'Gespeicherte Zusammenstellungen':'Saved compilations', 'TeddyCloud-Bibliothek neu einlesen':'Rescan TeddyCloud library',
+  'Gespeicherte Zusammenstellungen':'Saved compilations', 'Übertragene TAFs':'Transferred TAFs',
+  '„{t}“ nicht ladbar: {e}. Nichts geändert, bitte später nochmals versuchen.':'Couldn\'t load “{t}”: {e}. Nothing changed, please try again later.',
+  'Eigene Kapitel für „{t}“ nicht übernommen (Titel haben sich geändert)':'Custom chapters for “{t}” not applied (tracks have changed)', 'TeddyCloud-Bibliothek neu einlesen':'Rescan TeddyCloud library',
   'Kein dauerhafter Speicher (Docker: Volume für /config einhängen): Die Listen gehen beim nächsten Neustart verloren.':'No persistent storage (Docker: mount a volume at /config): these lists are lost on the next restart.',
   'Gespeichert wird nur die Titelliste. Nach dem Ändern entsteht beim Übertragen eine neue TAF; die bisherige bleibt in TeddyCloud, bis du sie dort löschst.':'Only the list of tracks is saved. After a change, transferring creates a new TAF; the previous one stays in TeddyCloud until you delete it there.',
   'Noch keine. Beim Übertragen wird eine Zusammenstellung automatisch gespeichert.':'None yet. Compilations are saved automatically when you transfer them.',
@@ -962,7 +966,43 @@ async function openSaved(){
       li.append(n,o,x); ol.append(li);
     }
   }catch(e){ ol.hidden=true; msg(e.message); return; }
+  await listRecipes();
   sheet('#savedSheet');
+}
+// Übertragene TAFs mit Rezept (#3/#17): im Compilation Builder wieder öffnen; die TAF selbst bleibt unverändert
+async function listRecipes(){
+  const ol=$('#recList'); ol.replaceChildren(); ol.hidden=$('#recHead').hidden=true;
+  let d; try{ d=await api('/api/recipes'); }catch(e){ return; }  // nur eine Ergänzung: die Liste oben gilt trotzdem
+  if(!d.items.length||st.readonly) return;
+  ol.hidden=$('#recHead').hidden=false;
+  for(const r of d.items.slice(0,100)){
+    const li=el('li'), n=el('div','n');
+    n.append(el('div',null,r.title), el('small',null,[r.items.length>1?T('{n} Folgen',{n:r.items.length}):'', new Date(r.at*1000).toLocaleDateString(), r.present?'✓ '+T('in TC'):''].filter(Boolean).join(' · ')));
+    const o=el('button',null,T('Bearbeiten')); o.style.padding='0 12px';
+    o.onclick=()=>recipeToMix(r, o);
+    li.append(n,o); ol.append(li);
+  }
+}
+async function recipeToMix(r, btn){
+  if(st.mix.length&&!confirm(T('Die aktuelle Zusammenstellung ({n} Titel) ersetzen?',{n:st.mix.length}))) return;
+  const label=btn.textContent; btn.disabled=true;
+  try{
+    const found=[];
+    for(const [k,it] of r.items.entries()){
+      btn.textContent=T('Folge {i} von {n} wird geladen …',{i:k+1,n:r.items.length});
+      let trs;
+      if(it.kind==='songs') trs=it.songs.map(id=>({source:it.source,lib:null,id,track:'',title:''}));
+      else{
+        try{ trs=(await loadTracks(it)).tracks; }
+        catch(e){ msg(T('„{t}“ nicht ladbar: {e}. Nichts geändert, bitte später nochmals versuchen.',{t:it.title,e:e.message})); return; }
+      }
+      const joins=it.joins&&it.joins.length===trs.length?it.joins:null;
+      if(it.joins&&it.joins.length&&!joins) msg(T('Eigene Kapitel für „{t}“ nicht übernommen (Titel haben sich geändert)',{t:it.title}));
+      found.push(...trs.map((tr,j)=>({...tr, join:j>0&&!!(joins&&joins[j])})));
+    }
+    st.mix=found; st.compId=null; $('#mixName').value=r.title; $('#mixName').dataset.auto=''; saveComp();
+    $('#savedSheet').close(); openComp();
+  }finally{ btn.disabled=false; btn.textContent=label; }
 }
 // Namensvorschlag: gemeinsame Serie, gemeinsamer Interpret/Autor, gemeinsamer Titelanfang, sonst erster Titel
 function suggestName(arr){

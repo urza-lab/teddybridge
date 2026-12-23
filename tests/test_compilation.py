@@ -187,6 +187,19 @@ def main():
                   f"als eine TAF: Folge 1 ein Kapitel, Folge 2 auch eines; jede Folge beginnt ein neues Kapitel ({secs} {len(gt)} {j['error'] or ''})")
             j, secs = job([{"id": tag, "source": "fs", "lib": "0", "joins": [False, True, True]}])
             check(j["state"] == "done" and len(secs) == 2 and "nicht übernommen" in (j.get("note") or ""), f"Titelzahl passt nicht: Hinweis, Kapitel wie bisher ({j.get('note')})")
+
+            print("Rezepte übertragener TAFs (#3/#17)")
+            rs = c.get("/api/recipes").json()["items"]
+            by = {r["title"]: r for r in rs}
+            zwei = by.get("Zwei Folgen") or {}
+            check(zwei.get("bundle") and [x["id"] for x in zwei.get("items", [])] == [M4B, tag]
+                  and zwei["items"][0]["joins"] == [False, True, True] and zwei["items"][1]["lib"] == "0" and zwei.get("present"),
+                  "Sammel-TAF: Folgen, Reihenfolge, eigene Kapitel und Bibliothek gemerkt, liegt in TC")
+            check(any(not r["bundle"] and r["items"][0]["id"] == M4B and r["items"][0]["joins"] == [False, True, False] for r in rs),
+                  "Hörbuch mit eigenen Kapiteln gemerkt")
+            check("Kapitel verbunden" not in by, "Zusammenstellungen nicht doppelt (stehen schon unter den gespeicherten)")
+            check(all(set(r) == {"mark", "title", "items", "bundle", "settings", "at", "present"} for r in rs)
+                  and not any(k in json.dumps(rs).lower() for k in ("token", "password", "http")), "nur Kennungen, keine Adressen oder Zugangsdaten")
         log.flush()
         check("Traceback" not in open(os.path.join(tmp, "app.log")).read() and src is not None, "keine unerwarteten Ausnahmen")
     finally:

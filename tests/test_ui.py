@@ -54,6 +54,27 @@ def main():
             check(not li.locator("button.chev").is_disabled(), "aufklappbar")
             check(li.locator("button.icon").count() == 1, "Kette (ein Kapitel) angeboten")
             check("3 Titel" in li.inner_text(), "Titel nachgeladen und gezählt")
+
+            print("Übertragene TAF wieder bearbeiten (#3/#17)")
+            import httpx
+            from test_e2e import wait_jobs
+            c = httpx.Client(base_url=f"http://127.0.0.1:{APP_P}", timeout=30)
+            c.post("/api/jobs", json={"items": [{"id": "301", "source": "plex", "lib": "2", "kind": "album", "title": "Lieblingslieder"}]})
+            check(wait_jobs(c, 1)[0]["state"] == "done", "Album übertragen")
+            pg.unroute("**/api/plex/libraries/*/items*")
+            pg.reload()
+            pg.wait_for_selector(".tile")
+            pg.click("#menuBtn")
+            pg.click("#savedBtn")
+            rec = pg.locator("#recList li", has_text="Lieblingslieder")
+            rec.wait_for(timeout=10000)
+            check("in TC" in rec.inner_text(), "unter „Übertragene TAFs“ mit ✓ in TC")
+            if os.environ.get("TB_SHOT"):  # Bildschirmfoto zum Anschauen
+                pg.screenshot(path=os.environ["TB_SHOT"])
+            rec.get_by_role("button", name="Bearbeiten").click()
+            pg.locator("#mixSheet[open]").wait_for(timeout=10000)
+            check(pg.locator("#compList li").count() == 3 and pg.input_value("#mixName") == "Lieblingslieder",
+                  "im Compilation Builder geöffnet: 3 Titel, Name übernommen")
             check(not errors, f"keine Skriptfehler {errors}")
             b.close()
     finally:

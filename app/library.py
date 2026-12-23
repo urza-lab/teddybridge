@@ -23,6 +23,7 @@ log = logging.getLogger("teddybridge")
 MARKER = re.compile(r"\[([^\[\]/]{8})(?:-(\d{1,2}))?\]\.taf$", re.IGNORECASE)
 PARTS_OF = re.compile(r" (?:von|of) (\d{1,2}) \[[^\[\]/]{8}-\d{1,2}\]\.taf$", re.IGNORECASE)
 MAX_COMPILATIONS = 500
+MAX_RECIPES = 1000  # älteste fallen weg; die TAF selbst bleibt immer
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS known(hash TEXT PRIMARY KEY, mark TEXT NOT NULL, part INTEGER NOT NULL, parts INTEGER NOT NULL,
@@ -35,6 +36,7 @@ CREATE TABLE IF NOT EXISTS compilations(id INTEGER PRIMARY KEY AUTOINCREMENT, na
 CREATE TABLE IF NOT EXISTS sessions(sid TEXT PRIMARY KEY, expires REAL NOT NULL, login TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS files(fp TEXT NOT NULL, mark TEXT NOT NULL, PRIMARY KEY(fp, mark));
 CREATE TABLE IF NOT EXISTS links(item TEXT PRIMARY KEY, mark TEXT NOT NULL, how TEXT NOT NULL, at REAL NOT NULL);
+CREATE TABLE IF NOT EXISTS recipes(mark TEXT PRIMARY KEY, title TEXT NOT NULL, data TEXT NOT NULL, at REAL NOT NULL);
 CREATE TABLE IF NOT EXISTS fpcache(path TEXT PRIMARY KEY, size INTEGER NOT NULL, mtime REAL NOT NULL, fp TEXT NOT NULL);
 """
 FP_HEAD = 256 * 1024
@@ -304,6 +306,21 @@ class Library:
 
     def delete_compilation(self, cid):
         return bool(self._write(("DELETE FROM compilations WHERE id=?", (cid,))).rowcount)
+
+    # ---------- Rezepte: woraus eine TAF gebaut wurde (nur Kennungen, keine Audiodateien, Adressen oder Zugangsdaten)
+
+    def save_recipe(self, mark, title, data):
+        with self.lock:
+            self._write(("INSERT OR REPLACE INTO recipes VALUES(?,?,?,?)", (mark, title, json.dumps(data, ensure_ascii=False), time.time())),
+                        ("DELETE FROM recipes WHERE mark NOT IN (SELECT mark FROM recipes ORDER BY at DESC LIMIT ?)", (MAX_RECIPES,)))
+
+    def recipes(self, limit=MAX_RECIPES):
+        return [{"mark": m, "title": t, **json.loads(d), "at": a}
+                for m, t, d, a in self._all("SELECT mark, title, data, at FROM recipes ORDER BY at DESC LIMIT ?", (limit,))]
+
+    def recipe(self, mark):
+        r = self._all("SELECT mark, title, data, at FROM recipes WHERE mark=?", (mark,))
+        return {"mark": r[0][0], "title": r[0][1], **json.loads(r[0][2]), "at": r[0][3]} if r else None
 
     # ---------- Anmeldungen (nur Hash des Tokens). login = Prüfwert der Zugangsdaten: neues Passwort = alle abgemeldet
 

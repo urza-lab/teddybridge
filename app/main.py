@@ -1404,6 +1404,17 @@ def compilation_delete(cid: int):
     return {"ok": True}
 
 
+# ---------- Rezepte übertragener TAFs (zum Bearbeiten im Compilation Builder)
+
+@app.get("/api/recipes")
+def recipes():
+    """Übertragene TAFs mit Rezept, neueste zuerst; „present“: liegt noch in TeddyCloud (ganz oder in Teilen)."""
+    rs = LIBRARY.recipes()
+    idx = _index() if rs else None
+    return {"persistent": LIBRARY.persistent,
+            "items": [{**r, "present": bool(idx.paths(r["mark"]))} for r in rs]}
+
+
 @app.post("/api/jobs/clear")
 def clear():
     QUEUE.clear_finished()

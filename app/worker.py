@@ -96,6 +96,20 @@ def joined_count(joins, n):
     return sum(1 for k, j in enumerate(joins) if not (k and j))
 
 
+def recipe(job):
+    """Woraus die TAF gebaut wurde, zum späteren Bearbeiten (#3/#17): Quellen-Kennungen, Reihenfolge, eigene Kapitel,
+    Einstellungen. Zusammenstellungen nicht: die stehen schon unter den gespeicherten Zusammenstellungen."""
+    if job.get("kind") == "tracks":
+        return None
+
+    def item(it, key="id"):
+        return {"source": it.get("source") or "abs", "lib": it.get("lib"), "id": it[key], "kind": it.get("kind") or "album",
+                "songs": list(it.get("songs") or []), "title": it.get("title") or "", "joins": list(it.get("joins") or [])}
+    items = [item(it) for it in job["items"]] if job.get("kind") == "bundle" else [item(job, "item_id")]
+    return {"items": items, "bundle": job.get("kind") == "bundle",
+            "settings": {k: job.get(k) for k in ("split", "merge", "parts_min", "chapter_min", "subfolder")}}
+
+
 def apply_joins(pieces, joins_by_book, titles):
     """Eigene Kapitel einzelner Hörbücher/Alben auf die Stücke übertragen ('join' = ins Kapitel davor).
     Passt die Zahl der Titel nicht mehr (Quelle geändert), bleibt das Hörbuch wie es ist -> Hinweise."""
@@ -975,6 +989,9 @@ class Queue:
             hashes = {f["name"]: f["hash"] for f in self.tc.list_tafs(folder) or []}
             self.library.remember(job["mark"], [(hashes.get(taf), k, n, taf) for taf, k in parts.items()], self._content(job, files))
             self.library.remember_files(job["mark"], [f.get("fp") for f in files])
+            r = recipe(job)
+            if r:
+                self.library.save_recipe(job["mark"], job["title"], r)
             lost = [taf for taf in parts if not hashes.get(taf) and not MARKER.search(taf)]
         except (ApiError, sqlite3.Error) as e:
             log.warning("Auftrag %s: konnte mir die TAF nicht merken (%s)", jid, e)
