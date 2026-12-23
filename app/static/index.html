@@ -202,6 +202,7 @@ ol.list li button{min-width:36px;min-height:36px;padding:0}
 .moving .drag{cursor:grabbing;color:var(--acc)}
 #compSum{font-weight:600;margin:0 0 8px}
 #compAdd{width:100%;margin-bottom:6px}
+#compList li.missing .n small{color:var(--err)}
 #editTracks{width:100%;margin:0 0 16px}
 .opts{list-style:none;margin:0;padding:0}
 .opts li button{width:100%;text-align:left;border:0;border-radius:10px;padding:12px;display:flex;align-items:center;gap:10px;background:none}
@@ -512,7 +513,11 @@ const EN = {
   'Nur für Dateien ohne Kapitelmarken (z. B. eine lange MP3): etwa alle so viele Minuten ein Kapitel, geschnitten in einer Sprechpause. Leer = aus.':'Only for files without chapter marks (e.g. one long MP3): a chapter about every this many minutes, cut in a pause. Empty = off.',
   'Pausen suchen …':'finding pauses …', 'Bitte 3–120 min für die Kapitel angeben oder leer lassen.':'Please enter 3–120 min for chapters or leave it empty.',
   'Lange Hörbücher in mehrere TAFs von etwa 60 min aufteilen („Teil 01 von 12“), geschnitten an Datei- bzw. Kapitelgrenzen. Unter ca. 90 min bleibt es eine TAF.':'Split long audiobooks into several TAFs of about 60 min (“Part 01 of 12”), cut at file or chapter boundaries. Below about 90 min it stays one TAF.', 'Name der TAF':'Name of the TAF', 'Auswahl leeren':'Clear selection',
-  'Gespeicherte Zusammenstellungen':'Saved compilations', 'Übertragene TAFs':'Transferred TAFs',
+  'Gespeicherte Zusammenstellungen':'Saved compilations', 'Übertragene TAFs':'Transferred TAFs', 'Fehlt in der Quelle':'Missing from the source', 'Nicht prüfbar: {e}':'Couldn\'t check: {e}',
+  'Ersatz':'Replace', 'Ersatz suchen':'Find replacement', 'Erneut prüfen':'Check again', '„{a}“ ersetzt durch „{b}“':'Replaced “{a}” with “{b}”',
+  'Titel konnten nicht geprüft werden: {e}':'Couldn\'t check the tracks: {e}',
+  'Ersatz für „{t}“ suchen und mit „+“ hinzufügen: er kommt an denselben Platz.':'Search for a replacement for “{t}” and add it with “+”: it takes the same place.',
+  '{n} Titel fehlen in der Quelle: bitte ersetzen oder entfernen.':'{n} tracks are missing from the source: please replace or remove them.',
   '„{t}“ nicht ladbar: {e}. Nichts geändert, bitte später nochmals versuchen.':'Couldn\'t load “{t}”: {e}. Nothing changed, please try again later.',
   'Eigene Kapitel für „{t}“ nicht übernommen (Titel haben sich geändert)':'Custom chapters for “{t}” not applied (tracks have changed)', 'TeddyCloud-Bibliothek neu einlesen':'Rescan TeddyCloud library',
   'Kein dauerhafter Speicher (Docker: Volume für /config einhängen): Die Listen gehen beim nächsten Neustart verloren.':'No persistent storage (Docker: mount a volume at /config): these lists are lost on the next restart.',
@@ -582,7 +587,7 @@ function setLang(l){
   try{ document.cookie=`tb_lang=${l}; path=/; max-age=31536000; samesite=strict`; }catch(e){}
   const u=new URL(location.href); u.searchParams.delete('lang'); location.replace(u.href);  // ?lang= vom Plugin hätte sonst Vorrang
 }
-const st = {mix:[], src:'abs', lib:null, libs:[], view:'all', page:0, total:0, items:[], sel:new Map(), present:new Set(), coll:null, q:'', max:99};
+const st = {missing:new Map(), replaceKey:null, checkedSig:'', mix:[], src:'abs', lib:null, libs:[], view:'all', page:0, total:0, items:[], sel:new Map(), present:new Set(), coll:null, q:'', max:99};
 const PAGE = 48;
 const ACTIVE = ['starting','downloading','analyzing','preparing','uploading','encoding'];
 const FINAL = ['done','skipped','error','cancelled'];
@@ -930,6 +935,15 @@ function renderSongs(songs, heading){
 }
 function addMix(list){  // schon enthaltene Titel nicht doppelt; -> Anzahl neuer Titel
   let n=0;
+  // Ersatz für einen fehlenden Titel (#17): der erste neue Titel kommt an dessen Platz, mit dessen Kapitel
+  const at=st.replaceKey?st.mix.findIndex(x=>tKey(x)===st.replaceKey):-1;
+  if(st.replaceKey){ st.missing.delete(st.replaceKey); st.replaceKey=null; }
+  if(at>=0){
+    const s=list.find(x=>!inComp(x));
+    if(s){ const old=st.mix[at];
+      st.mix[at]={source:s.source,lib:s.lib||null,id:s.id,track:s.track||'',title:s.title,artist:s.artist,album:s.album,duration:s.duration||0,join:at>0&&!!old.join};
+      msg(T('„{a}“ ersetzt durch „{b}“',{a:old.title,b:s.title}), true); list=list.filter(x=>x!==s); n++; }
+  }
   for(const s of list){
     if(inComp(s)) continue;
     if(st.mix.length>=MAXTRACKS){ msg(T('Höchstens {n} Titel.',{n:MAXTRACKS})); break; }
@@ -937,7 +951,25 @@ function addMix(list){  // schon enthaltene Titel nicht doppelt; -> Anzahl neuer
   }
   renderMix(); return n;
 }
-function removeMix(s){ const k=tKey(s); st.mix=st.mix.filter(x=>tKey(x)!==k); renderMix(); }
+function removeMix(s){ const k=tKey(s); st.mix=st.mix.filter(x=>tKey(x)!==k); st.missing.delete(k); renderMix(); }
+// Gibt es die Titel noch? Im Hintergrund prüfen, wenn sich die Liste seit der letzten Prüfung geändert hat (#17)
+async function checkMix(force){
+  const list=st.mix.map(({source,lib,id,track,title})=>({source,lib,id,track,title:(title||'').slice(0,500)}));
+  const sig=list.map(tKey).join(',');
+  if(!list.length||st.readonly||(!force&&sig===st.checkedSig)) return;
+  st.checkedSig=sig;
+  try{
+    const r=await post('/api/tracks/check',{tracks:list});
+    if(st.mix.map(tKey).join(',')!==sig) return;  // inzwischen geändert: nächstes Öffnen prüft neu
+    st.missing=new Map(); r.items.forEach((x,i)=>{ if(x.status!=='ok') st.missing.set(tKey(list[i]),x); });
+    if($('#mixSheet').open){ const y=$('#mixSheet .sb').scrollTop; renderMix(); $('#mixSheet .sb').scrollTop=y; }
+  }catch(e){ st.checkedSig=''; msg(T('Titel konnten nicht geprüft werden: {e}',{e:e.message})); }
+}
+function replaceMix(s){
+  st.replaceKey=tKey(s); $('#mixSheet').close();
+  $('#q').value=s.title; search(s.title);
+  msg(T('Ersatz für „{t}“ suchen und mit „+“ hinzufügen: er kommt an denselben Platz.',{t:s.title}), true);
+}
 function saveComp(){ store('tb_comp', JSON.stringify({id:st.compId||null, name:$('#mixName').value, tracks:st.mix})); }
 // Auf dem Server ablegen: vorhandene (compId) überschreiben, sonst neu
 async function keepComp(){
@@ -1056,7 +1088,7 @@ async function selToComp(){
     if($('#sendSheet').open) sendErr(m); msg(m); return false; }
   finally{ btns.forEach((b,i)=>{ b.disabled=false; b.innerHTML=labels[i]; }); }
 }
-function openComp(){ $('#mixMsg').hidden=true; if(!$('#mixName').value.trim()) autoName($('#mixName'), st.mix); renderMix(); sheet('#mixSheet'); }
+function openComp(){ $('#mixMsg').hidden=true; st.replaceKey=null; if(!$('#mixName').value.trim()) autoName($('#mixName'), st.mix); renderMix(); sheet('#mixSheet'); checkMix(); }
 function moveBtns(arr, i, rerender){
   const up=el('button',null,'↑'), dn=el('button',null,'↓');
   up.setAttribute('aria-label',T('Nach oben')); dn.setAttribute('aria-label',T('Nach unten'));
@@ -1078,13 +1110,19 @@ function renderMix(){
     g.onpointerdown=e=>dragStart(e,li,$('#mixSheet .sb'),()=>{ const by=new Map(st.mix.map(s=>[tKey(s),s])); st.mix=[...ol.children].map(c=>by.get(c.dataset.k)); renderMix(); });
     g.onkeydown=e=>{ const d=e.key==='ArrowUp'?-1:e.key==='ArrowDown'?1:0, j=i+d; if(!d||j<0||j>=st.mix.length) return;
       e.preventDefault(); [st.mix[i],st.mix[j]]=[st.mix[j],st.mix[i]]; renderMix(); ol.children[j].querySelector('.drag').focus(); };
-    const n=el('div','n'); n.append(el('div',null,s.title), el('small',null,tSub(s)));
+    const miss=st.missing.get(tKey(s)); if(miss) li.classList.add('missing');
+    const n=el('div','n'); n.append(el('div',null,s.title), el('small',null,miss?['⚠ '+(miss.status==='missing'?T('Fehlt in der Quelle'):T('Nicht prüfbar: {e}',{e:miss.error})), tSub(s)||T(SRCNAME[s.source]||'')].filter(Boolean).join(' · '):tSub(s)));
+    const extra=[];
+    if(miss&&!st.readonly){
+      const rp=el('button',null,T('Ersatz')); rp.style.padding='0 10px'; rp.setAttribute('aria-label',T('Ersatz suchen')+': '+s.title); rp.onclick=()=>replaceMix(s); extra.push(rp);
+      if(miss.status==='error'){ const rt=el('button',null,'↻'); rt.setAttribute('aria-label',T('Erneut prüfen')); rt.onclick=()=>checkMix(true); extra.push(rt); }
+    }
     const x=el('button',null,'✕'); x.setAttribute('aria-label',T('Entfernen')+': '+s.title);
     x.onclick=()=>{ const y=$('#mixSheet .sb').scrollTop; removeMix(s); $('#mixSheet .sb').scrollTop=y; };
     // Verbinden: dieser Titel kommt ins selbe Kapitel wie der vorherige (ein Kapitel = ein Sprung auf der Box)
     const jn=linkBtn(i, s.title, k=>st.mix[k].join, (k,v)=>{ st.mix[k].join=v; }, mixCtx,
       ()=>{ const y=$('#mixSheet .sb').scrollTop; renderMix(); $('#mixSheet .sb').scrollTop=y; });
-    li.append(g, el('span','no',joined?'↳':String(chap)), n, jn, x); ol.append(li);
+    li.append(g, el('span','no',joined?'↳':String(chap)), n, ...extra, jn, x); ol.append(li);
   });
   $('#mixSend').disabled=$('#mixSave').disabled=!st.mix.length||st.readonly;
   saveComp();
@@ -1668,6 +1706,8 @@ $('#layout').onclick=()=>{ const r=!$('#grid').classList.contains('rows'); store
 setLayout(load('tb_layout')==='rows');
 $('#mixSend').onclick=()=>{
   if(!$('#mixName').value.trim()){ const m=$('#mixMsg'); m.textContent=T('Bitte einen Namen für die TAF angeben.'); m.hidden=false; $('#mixName').focus(); return; }
+  const gone=st.mix.filter(s=>st.missing.get(tKey(s))?.status==='missing').length;  // nie still überspringen (#17)
+  if(gone){ const m=$('#mixMsg'); m.textContent=T('{n} Titel fehlen in der Quelle: bitte ersetzen oder entfernen.',{n:gone}); m.hidden=false; return; }
   $('#mixSheet').close(); openSend(true);
 };
 $('#compAdd').onclick=()=>{ $('#mixSheet').close(); msg(T('Alben oder einzelne Titel (Knopf „Titel“) auswählen, dann unten „+ Auswahl“ bzw. „Öffnen“.'), true); };

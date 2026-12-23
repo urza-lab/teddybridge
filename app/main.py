@@ -1354,6 +1354,21 @@ def job_order(req: OrderRequest):
     return {"ok": True}
 
 
+class TrackCheck(BaseModel):
+    tracks: list[TrackRef] = Field(min_length=1, max_length=500)
+
+
+@app.post("/api/tracks/check")
+def track_check(req: TrackCheck):
+    """Gibt es die Titel einer Zusammenstellung noch? Nur lesend; je Titel status ok|missing|error (#17)."""
+    refs = []
+    for x in req.tracks:
+        if x.source != "fs":
+            check_id(x.id)
+        refs.append({"source": x.source, "lib": x.lib if x.source == "fs" else None, "id": x.id, "track": x.track, "title": x.title})
+    return {"items": [{"status": s, "error": m} for s, m in TRACKS.check(refs)]}
+
+
 # ---------- gespeicherte Zusammenstellungen (nur die Titelliste, keine Audiodateien)
 
 class SavedTrack(TrackRef):

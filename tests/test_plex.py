@@ -99,6 +99,12 @@ def main():
         check({a["title"] for a in s["items"]} == {"Altes Album", "Lieblingslieder"}, "Suche nach Künstler findet Alben")
         s = get("libraries/2/search", q="Zweites")
         check([x["title"] for x in s["songs"]] == ["Zweites"] and s["songs"][0]["artist"] == "Gast" and s["songs"][0]["duration"] == 61.5, "Suche findet Titel (Interpret, Dauer)")
+        # Gibt es die Titel einer Zusammenstellung noch? (#17)
+        chk = c.post("/api/tracks/check", json={"tracks": [{"source": "plex", "id": "401"}, {"source": "plex", "id": "499"},
+                                                            {"source": "plex", "id": "401", "track": "c9"}, {"source": "nd", "id": "x1"}]}).json()["items"]
+        check([x["status"] for x in chk] == ["ok", "missing", "missing", "error"] and chk[3]["error"],
+              f"Titelprüfung: vorhanden, gelöscht, Kapitel fehlt, Quelle nicht konfiguriert ({chk})")
+        check(c.post("/api/tracks/check", json={"tracks": [{"source": "plex", "id": "../x"}]}).status_code == 422, "Titelprüfung: ungültige ID abgelehnt")
         pls = get("playlists")
         check([p["title"] for p in pls] == ["Autofahrt"] and pls[0]["files"] == 4 and pls[0]["duration"] == 246, "nur Audio-Playlists")
         check(all(c.get(x["cover"]).headers["content-type"] == "image/png" for x in (d["items"][0], pls[0])), "Cover von Album und Playlist")

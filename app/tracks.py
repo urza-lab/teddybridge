@@ -76,6 +76,25 @@ class Tracks:
             out.append(tr)
         return out
 
+    def check(self, refs):
+        """Wie resolve, aber ohne abzubrechen: je Verweis ("ok"|"missing"|"error", Meldung). „missing“ heisst, die
+        Quelle hat geantwortet und kennt den Titel nicht mehr; „error“, sie war nicht zu fragen (z. B. offline)."""
+        cache, out = {}, []
+        for r in refs:
+            key = (r["source"], r.get("lib"), r["id"])
+            if key not in cache:
+                try:
+                    cache[key] = self._single(r) or {x["track"]: x for x in self.listing(*key)[1]}
+                except ApiError as e:
+                    cache[key] = e
+            got = cache[key]
+            if isinstance(got, ApiError):
+                gone = "HTTP 404" in str(got)  # Titel/Album gibt es in der Quelle nicht mehr
+                out.append(("missing", "") if gone else ("error", str(got)))
+            else:
+                out.append(("ok", "") if got.get(r.get("track") or "") else ("missing", ""))
+        return out
+
     def _single(self, ref):
         """Quellen, bei denen ein Titel eine eigene ID hat: direkt holen statt das ganze Album."""
         if ref["source"] == "nd":

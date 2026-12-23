@@ -75,6 +75,33 @@ def main():
             pg.locator("#mixSheet[open]").wait_for(timeout=10000)
             check(pg.locator("#compList li").count() == 3 and pg.input_value("#mixName") == "Lieblingslieder",
                   "im Compilation Builder geöffnet: 3 Titel, Name übernommen")
+
+            print("Fehlender Titel beim Bearbeiten (#17)")
+            pg.click("#mixClear")
+            c.post("/api/compilations", json={"name": "Mit Lücke", "tracks": [
+                {"source": "plex", "id": "401", "title": "Erstes"}, {"source": "plex", "id": "499", "title": "Tusch", "join": True},
+                {"source": "plex", "id": "404", "title": "Uralt"}]})
+            pg.click("#menuBtn")
+            pg.click("#savedBtn")
+            pg.locator("#savedList li", has_text="Mit Lücke").get_by_role("button", name="Öffnen").click()
+            miss = pg.locator("#compList li.missing")
+            miss.wait_for(timeout=10000)
+            check(miss.count() == 1 and "Tusch" in miss.inner_text() and "Fehlt in der Quelle" in miss.inner_text(), "gelöschter Titel markiert, Platz bleibt")
+            if os.environ.get("TB_SHOT"):
+                pg.set_viewport_size({"width": 390, "height": 844})
+                pg.screenshot(path=os.environ["TB_SHOT"].replace(".png", "-fehlt.png"))
+                pg.set_viewport_size({"width": 1280, "height": 720})
+            pg.click("#mixSend")
+            check(pg.locator("#mixMsg").is_visible() and "1 Titel fehlen" in pg.inner_text("#mixMsg"), "Weiter gesperrt: nie still überspringen")
+            miss.get_by_role("button", name="Ersatz suchen: Tusch").click()
+            add = pg.locator("#songs li", has_text="Tusch").locator("button.add")
+            add.wait_for(timeout=10000)
+            add.click()
+            pg.click("#mixOpen")
+            pg.locator("#mixSheet[open]").wait_for()
+            rows = pg.locator("#compList li")
+            check(rows.count() == 3 and "Tusch" in rows.nth(1).inner_text() and "joined" in (rows.nth(1).get_attribute("class") or "")
+                  and pg.locator("#compList li.missing").count() == 0, "Ersatz am selben Platz, im selben Kapitel")
             check(not errors, f"keine Skriptfehler {errors}")
             b.close()
     finally:
