@@ -743,6 +743,22 @@ print("RESULT" + json.dumps(out))
         c.post("/api/jobs", json={"items": [{"id": ep1["id"], "source": "fs", "lib": "0"}]})
         check([j["state"] for j in wait_jobs(c, 1)] == ["skipped"], "erneut: übersprungen")
         c.post("/api/jobs/clear")
+        # dieselben Dateien an anderer Stelle (wie dasselbe Album in Plex und in der Freigabe) -> als vorhanden erkannt
+        src1 = os.path.join(nas, "hsp", "Die drei ??? Kids", "001 - Panik im Paradies")
+        cp = os.path.join(nas, "hsp", "Kopie")
+        os.makedirs(cp)
+        for n in os.listdir(src1):
+            q = os.path.join(src1, n)
+            if not os.path.islink(q) and os.path.isfile(q) and n.endswith((".mp3", ".m4a", ".flac")):
+                shutil.copyfile(q, os.path.join(cp, n))
+        kop = next(e for e in c.get("/api/fs/libraries/0/browse").json()["entries"] if e["title"] == "Kopie")
+        other = next(e for e in c.get("/api/fs/libraries/0/browse").json()["entries"] if e["title"] == "Gross")
+        r = c.post("/api/fs/match", json={"lib": "0", "ids": [kop["id"], other["id"]]}).json()
+        part = c.get("/api/present").json()["partial"].get("fs:" + kop["mark"], {})
+        check(r == {"checked": 2, "linked": 1} and part.get("link") == "files" and part.get("tafs") and part["tafs"][0].endswith(f"[{ep1['mark']}].taf"),
+              f"gleiche Dateien in anderem Ordner: als vorhanden erkannt ({r}, {part})")
+        check(c.post("/api/fs/match", json={"lib": "0", "ids": [kop["id"]]}).json() == {"checked": 0, "linked": 0}, "schon verknüpft: nicht erneut geprüft")
+        shutil.rmtree(cp)
         gross = next(e for e in root["entries"] if e["title"] == "Gross")
         check(gross["files"] == 120, "120 Dateien erkannt")
         c.post("/api/jobs", json={"items": [{"id": gross["id"], "source": "fs", "lib": "0"}]})

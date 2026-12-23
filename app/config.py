@@ -32,6 +32,7 @@ class Config:
     tc_base_extra: tuple = ()  # weitere Ordner, die nur auf vorhandene TAFs durchsucht werden (nie beschrieben)
     ui_lang: str = ""  # "de"/"en" = fest; leer = Browser-Sprache, umschaltbar in der Oberfläche
     frame_ancestors: tuple = ()  # Origins, die teddybridge in einem Rahmen zeigen dürfen (z. B. TeddyCloud)
+    tc_web_url: str = ""  # Adresse der TeddyCloud-Oberfläche im Browser (Link im Kopf); leer = kein Link
 
     @property
     def tc_scan_bases(self):
@@ -69,7 +70,7 @@ class MissingConfig(SystemExit):
 
 
 # Schlüssel, die die Einrichtung (Weboberfläche) in TB_CONFIG_FILE schreiben darf
-SETUP_KEYS = ("TC_URL", "TC_AUTH", "TC_BASE", "ABS_URL", "ABS_TOKEN", "ND_URL", "ND_USER", "ND_PASS", "PLEX_URL", "PLEX_TOKEN", "TAF_ID", "FS_ROOTS",
+SETUP_KEYS = ("TC_URL", "TC_WEB_URL", "TC_AUTH", "TC_BASE", "ABS_URL", "ABS_TOKEN", "ND_URL", "ND_USER", "ND_PASS", "PLEX_URL", "PLEX_TOKEN", "TAF_ID", "FS_ROOTS",
               "UI_USER", "UI_PASS_HASH", "UI_LANG", "FRAME_ANCESTORS", "DISCORD_WEBHOOK", "TRUSTED_PROXIES")
 
 
@@ -146,6 +147,12 @@ def _load_env_file(path):
             if len(v) >= 2 and v[0] == v[-1] and v[0] in "'\"":
                 v = v[1:-1]
             os.environ.setdefault(k.strip(), v)
+
+
+def _web_url(v):
+    """Nur http(s)-Adressen als Link anbieten."""
+    v = v.strip()
+    return v if re.match(r"^https?://[^\s\"'<>]+$", v) else ""
 
 
 def load(env=None) -> Config:
@@ -237,6 +244,7 @@ def load(env=None) -> Config:
         tc_auth=tc_auth,
         tc_base=base,
         discord_webhook=env.get("DISCORD_WEBHOOK", "").strip(),
+        tc_web_url=_web_url(env.get("TC_WEB_URL", "")),
         host=host or "0.0.0.0",
         port=int(port or 8085),
         nd_url=env.get("ND_URL", "").strip().rstrip("/"),

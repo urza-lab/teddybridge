@@ -3,6 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" href="data:image/svg+xml,%3Csvg viewBox="0 0 32 32" xmlns="http://www.w3.org/2000/svg"%3E%3Crect width="32" height="32" rx="8" fill="%23d9480f"/%3E%3Ccircle cx="10" cy="10" r="4" fill="%23fff"/%3E%3Ccircle cx="22" cy="10" r="4" fill="%23fff"/%3E%3Cpath d="M4 25h24M7 25c2-8 16-8 18 0" fill="none" stroke="%23fff" stroke-width="3" stroke-linecap="round"/%3E%3Cpath d="M11 25v-3.5M16 25v-5M21 25v-3.5" stroke="%23fff" stroke-width="2" stroke-linecap="round"/%3E%3C/svg%3E">
 <title>teddybridge – Einrichtung</title>
 <style>
 :root{--bg:#f6f5f2;--card:#fff;--fg:#1d1d1f;--mut:#6b6b70;--line:#dedcd6;--acc:#d9480f;--err:#c92a2a;--ok:#2b8a3e;color-scheme:light}
@@ -60,6 +61,8 @@ a{color:var(--acc)}
       <h2>1. TeddyCloud</h2>
       <label>Adresse von TeddyCloud<input id="TC_URL" placeholder="http://teddycloud" required></label>
       <p class="hint">Im selben Docker-Stack: <code>http://teddycloud</code> (Dienstname). Sonst die Adresse, unter der teddybridge TeddyCloud erreicht.</p>
+      <label>Adresse von TeddyCloud im Browser (optional)<input id="TC_WEB_URL" placeholder="https://teddycloud.example.org"></label>
+      <p class="hint">Für den Link oben in teddybridge. Leer lassen, wenn du ihn nicht brauchst.</p>
       <div class="row">
         <label>Benutzer (falls TeddyCloud eine Anmeldung hat)<input id="tcUser" autocomplete="off"></label>
         <label>Passwort<input id="tcPass" type="password" autocomplete="new-password"></label>
@@ -200,7 +203,7 @@ if (MODE === 'settings') {
   if (AUTH) $('curPassBox').hidden = false;
   $('reqCode').onclick = async () => { await api(API + '/code', {}); $('reqDone').hidden = false; $('code').focus(); };
 }
-const FIELDS = ['TC_URL','tcUser','tcPass','ABS_URL','ABS_TOKEN','ND_URL','ND_USER','ND_PASS','PLEX_URL','PLEX_TOKEN','FS_ROOTS',
+const FIELDS = ['TC_URL','TC_WEB_URL','tcUser','tcPass','ABS_URL','ABS_TOKEN','ND_URL','ND_USER','ND_PASS','PLEX_URL','PLEX_TOKEN','FS_ROOTS',
                 'UI_USER','uiPass','uiPass2','UI_LANG','TC_BASE','FRAME_ANCESTORS','TRUSTED_PROXIES','DISCORD_WEBHOOK'];
 const KEYFIELDS = {TAF_ID:['noTafId'], TC_AUTH:['tcUser','tcPass'], UI_PASS_HASH:['uiPass','uiPass2']};
 const SECRETFIELD = {TC_AUTH:'tcPass', ABS_TOKEN:'ABS_TOKEN', ND_PASS:'ND_PASS', PLEX_TOKEN:'PLEX_TOKEN', UI_PASS_HASH:'uiPass', DISCORD_WEBHOOK:'DISCORD_WEBHOOK'};

@@ -119,6 +119,13 @@ def main():
             check(j["state"] == "done" and all(abs(x - y) < 0.2 for x, y in zip(secs(j), [5, 4])), "einzelne Kapitel, andere Reihenfolge")
 
         print("Sicherheit und Einrichtung")
+        r = c.post("/api/links", json={"item": "plex::30", "linked": True})
+        part = c.get("/api/present").json()["partial"].get("plex::30", {})
+        check(r.status_code == 200 and part.get("n") == -1 and part.get("link") == "manual", "von Hand als vorhanden markieren")
+        c.post("/api/links", json={"item": "plex::30", "linked": False})
+        check("plex::30" not in c.get("/api/present").json()["partial"], "Markierung aufheben")
+        check(c.post("/api/links", json={"item": "plex::30/../x y", "linked": True}).status_code == 422, "ungültiger Schlüssel abgelehnt")
+        check(c.post("/api/fs/match", json={"lib": "0", "ids": ["x"]}).status_code == 404, "Abgleich ohne Dateiquelle: 404")
         calls = httpx.get(plex + "/_mock/log").json()
         check(calls and all(x["method"] == "GET" for x in calls), "Plex: nur lesende Aufrufe")
         check(not any(TOKEN in x["path"] for x in calls), "Token nie in der Adresse")

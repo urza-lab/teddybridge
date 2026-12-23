@@ -9,6 +9,7 @@ auseinanderlaufen, und gelöschte TAFs verschwinden von selbst.
 
 Ohne beschreibbaren Ort arbeitet alles im Speicher (persistent = False); Kennzeichen im Namen bleiben dann Pflicht.
 """
+import hashlib
 import json
 import logging
 import os
@@ -32,7 +33,19 @@ CREATE INDEX IF NOT EXISTS content_item ON content(item);
 CREATE TABLE IF NOT EXISTS compilations(id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, tracks TEXT NOT NULL,
     updated REAL NOT NULL);
 CREATE TABLE IF NOT EXISTS sessions(sid TEXT PRIMARY KEY, expires REAL NOT NULL, login TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS files(fp TEXT NOT NULL, mark TEXT NOT NULL, PRIMARY KEY(fp, mark));
+CREATE TABLE IF NOT EXISTS links(item TEXT PRIMARY KEY, mark TEXT NOT NULL, how TEXT NOT NULL, at REAL NOT NULL);
+CREATE TABLE IF NOT EXISTS fpcache(path TEXT PRIMARY KEY, size INTEGER NOT NULL, mtime REAL NOT NULL, fp TEXT NOT NULL);
 """
+FP_HEAD = 256 * 1024
+
+
+def fingerprint(path):
+    """Prüfsumme einer Audiodatei: Grösse + SHA-1 der ersten 256 KB. Gleiche Datei aus zwei Quellen
+    (Plex und Dateifreigabe zeigen oft auf dieselbe Datei) -> gleicher Wert, ohne die ganze Datei zu lesen."""
+    size = os.path.getsize(path)
+    with open(path, "rb") as fh:
+        return f"{size}:{hashlib.sha1(fh.read(FP_HEAD)).hexdigest()[:20]}"
 
 
 def join_rel(*parts):
@@ -202,6 +215,42 @@ class Library:
         if stmts:
             self._write(*stmts)
 
+    def remember_files(self, mark, fps):
+        """Prüfsummen der Quelldateien einer neuen TAF (für das Wiedererkennen aus anderen Quellen)."""
+        fps = sorted({f for f in fps if f})
+        if fps:
+            self._write(("INSERT OR IGNORE INTO files VALUES(?,?)", [(f, mark) for f in fps]))
+
+    def match(self, idx, fps):
+        """Kennzeichen einer vorhandenen TAF, die alle diese Quelldateien enthält, sonst None."""
+        fps = sorted(set(fps))
+        if not fps:
+            return None
+        marks = None
+        for f in fps:
+            m = {r[0] for r in self._all("SELECT mark FROM files WHERE fp=?", (f,)) if r[0] in idx.by_mark}
+            marks = m if marks is None else marks & m
+            if not marks:
+                return None
+        return sorted(marks)[0]
+
+    def link(self, item, mark, how):
+        """item gilt als in TeddyCloud: mark = TAF dazu ("" = vom Nutzer so markiert, ohne bestimmte TAF)."""
+        self._write(("INSERT OR REPLACE INTO links VALUES(?,?,?,?)", (item, mark, how, time.time())))
+
+    def unlink(self, item):
+        self._write(("DELETE FROM links WHERE item=?", (item,)))
+
+    def cached_fp(self, path):
+        """Prüfsumme einer lokalen Datei, zwischengespeichert nach Pfad, Grösse und Änderungszeit."""
+        st = os.stat(path)
+        row = self._all("SELECT fp FROM fpcache WHERE path=? AND size=? AND mtime=?", (path, st.st_size, st.st_mtime))
+        if row:
+            return row[0][0]
+        fp = fingerprint(path)
+        self._write(("INSERT OR REPLACE INTO fpcache VALUES(?,?,?,?)", (path, st.st_size, st.st_mtime, fp)))
+        return fp
+
     def contained(self, idx):
         """Was steckt in vorhandenen Sammel-TAFs, Playlists und Zusammenstellungen?
         -> {item: {"n": Titel (-1 = alles), "total": Anzahl oder None, "tafs": [Pfad, …]}}"""
@@ -213,8 +262,16 @@ class Library:
             a["tracks"].add(track)
             a["total"] = a["total"] or total
             a["marks"].add(mark)
-        return {item: {"n": -1 if "*" in a["tracks"] else len(a["tracks"]), "total": a["total"],
-                       "tafs": [p for m in sorted(a["marks"]) for p in idx.paths(m)[:1]][:5]} for item, a in acc.items()}
+        out = {item: {"n": -1 if "*" in a["tracks"] else len(a["tracks"]), "total": a["total"],
+                      "tafs": [p for m in sorted(a["marks"]) for p in idx.paths(m)[:1]][:5]} for item, a in acc.items()}
+        # verknüpft: gleiche Dateien aus einer anderen Quelle, oder vom Nutzer als vorhanden markiert
+        for item, mark, how in self._all("SELECT item, mark, how FROM links"):
+            if how == "manual" or mark in idx.by_mark:
+                out[item] = {"n": -1, "total": None, "tafs": idx.paths(mark)[:1] if mark else [], "link": how}
+        return out
+
+    def links(self):
+        return {item: {"mark": mark, "how": how} for item, mark, how in self._all("SELECT item, mark, how FROM links")}
 
     def where(self, idx, refs):
         """Für einzelne Titel: {(item, titel): [Pfad, …]} der vorhandenen TAFs, die ihn enthalten."""
