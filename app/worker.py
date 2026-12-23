@@ -17,7 +17,7 @@ from .clients import ApiError
 from .fs import shown
 from . import i18n
 from .i18n import t
-from .library import MARKER, Library, item_key, join_rel
+from .library import MARKER, Library, fingerprint, item_key, join_rel
 from .plex import track_chapters
 from .tracks import Tracks, nd_order as nd_tracks, nd_ref, plex_ref
 
@@ -871,6 +871,10 @@ class Queue:
                             path = os.path.join(tmp, f"q{n:04d}.{ext}")
                             p["f"]["fetch"](path)
                             cache[id(p["f"])] = path
+                            try:  # Prüfsumme der Quelldatei: so erkennt teddybridge sie später auch aus einer anderen Quelle
+                                p["f"]["fp"] = fingerprint(path)
+                            except OSError:
+                                pass
                             if id(p["f"]) in synth:  # Schnitte ohne Kapitelmarke: an die nächste Pause rücken
                                 self._set(jid, state="analyzing", n=n)
                                 moved, total = snap_cuts(synth[id(p["f"])], chapters.silences(path))
@@ -961,6 +965,7 @@ class Queue:
         try:
             hashes = {f["name"]: f["hash"] for f in self.tc.list_tafs(folder) or []}
             self.library.remember(job["mark"], [(hashes.get(taf), k, n, taf) for taf, k in parts.items()], self._content(job, files))
+            self.library.remember_files(job["mark"], [f.get("fp") for f in files])
             lost = [taf for taf in parts if not hashes.get(taf) and not MARKER.search(taf)]
         except (ApiError, sqlite3.Error) as e:
             log.warning("Auftrag %s: konnte mir die TAF nicht merken (%s)", jid, e)

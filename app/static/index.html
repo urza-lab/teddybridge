@@ -3,6 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<link rel="icon" href="data:image/svg+xml,%3Csvg viewBox="0 0 32 32" xmlns="http://www.w3.org/2000/svg"%3E%3Crect width="32" height="32" rx="8" fill="%23d9480f"/%3E%3Ccircle cx="10" cy="10" r="4" fill="%23fff"/%3E%3Ccircle cx="22" cy="10" r="4" fill="%23fff"/%3E%3Cpath d="M4 25h24M7 25c2-8 16-8 18 0" fill="none" stroke="%23fff" stroke-width="3" stroke-linecap="round"/%3E%3Cpath d="M11 25v-3.5M16 25v-5M21 25v-3.5" stroke="%23fff" stroke-width="2" stroke-linecap="round"/%3E%3C/svg%3E">
 <title>teddybridge</title>
 <style>
 :root{--bg:#f6f5f2;--card:#fff;--fg:#1d1d1f;--mut:#6b6b70;--line:#dedcd6;--acc:#d9480f;--acc-fg:#fff;--ok:#2b8a3e;--err:#c92a2a;--sel:#fff1e6;--shade:rgba(20,20,30,.45);
@@ -26,7 +27,12 @@ a{color:var(--acc)}
 header{position:sticky;top:0;z-index:20;background:var(--bg);border-bottom:1px solid var(--line);padding:8px 12px 0;transition:transform .2s}
 header.up{transform:translateY(-100%)}
 .row{display:flex;gap:8px;align-items:center;margin-bottom:8px;min-width:0}
-.brand{font-size:17px;margin:0;font-weight:700;white-space:nowrap}
+.brand{font-size:17px;margin:0;font-weight:700;white-space:nowrap;display:flex;align-items:center;gap:8px}
+.brand .logo{display:flex;flex:none}
+@media (max-width:420px){ .brand .name{display:none} }
+#tcLink{display:inline-flex;align-items:center;justify-content:center;flex:none;color:var(--mut);text-decoration:none}
+#tcLink[hidden]{display:none}
+.emb #tcLink{display:none}
 .emb .brand{display:none}
 #libBtn{display:flex;align-items:center;gap:6px;min-width:0;flex:0 1 auto;font-weight:600}
 #libBtn span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -44,6 +50,13 @@ header.up{transform:translateY(-100%)}
 .seg::-webkit-scrollbar{display:none}
 .seg button{flex:none;border-radius:999px;padding:6px 14px;min-height:36px;font-size:14px}
 .seg button.on{background:var(--fg);border-color:var(--fg);color:var(--bg);font-weight:600}
+/* Alle und Serien/Künstler = eine Ansicht der Bibliothek, Sammlungen/Playlists gehen darüber hinaus (#8) */
+.seg .pair{display:flex;flex:none;border:1px solid var(--line);border-radius:999px;padding:2px;gap:2px;background:var(--card)}
+.seg .pair button{border:0;min-height:30px;padding:4px 14px}
+.seg .pair button:not(.on){background:none}
+.seg #tCol{margin-left:4px}
+.seg .pair:has(button[hidden]:last-child) {border:0;padding:0;background:none}
+.seg .pair:has(button[hidden]:last-child) button.on{min-height:36px}
 .seg label{flex:none;display:flex;align-items:center;gap:6px;font-size:14px;color:var(--mut);padding-left:4px;white-space:nowrap}
 .seg label input{min-height:0;width:18px;height:18px;margin:0;accent-color:var(--acc)}
 #busyLine{height:2px;margin:0 -12px;background:linear-gradient(90deg,transparent,var(--acc),transparent);background-size:50% 100%;background-repeat:no-repeat;animation:slide 1.4s linear infinite}
@@ -260,7 +273,8 @@ button.danger,.link.danger{color:var(--err);border-color:var(--err)}
 <body>
 <header id="top">
   <div class="row">
-    <h1 class="brand">teddybridge</h1>
+    <h1 class="brand"><span class="logo" aria-hidden="true"><svg width="26" height="26" viewBox="0 0 32 32" xmlns="http://www.w3.org/2000/svg"><rect width="32" height="32" rx="8" fill="#d9480f"/><circle cx="10" cy="10" r="4" fill="#fff"/><circle cx="22" cy="10" r="4" fill="#fff"/><path d="M4 25h24M7 25c2-8 16-8 18 0" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round"/><path d="M11 25v-3.5M16 25v-5M21 25v-3.5" stroke="#fff" stroke-width="2" stroke-linecap="round"/></svg></span><span class="name">teddybridge</span></h1>
+    <a id="tcLink" class="icon" target="_blank" rel="noopener" hidden aria-label="TeddyCloud öffnen" title="TeddyCloud öffnen"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 18h10a4 4 0 0 0 .5-8 6 6 0 0 0-11.4 1.6A3.3 3.3 0 0 0 7 18z"/><path d="M14 4h6v6M20 4l-7 7" /></svg></a>
     <button id="libBtn" aria-haspopup="dialog"><span id="libLbl">…</span><small>▾</small></button>
     <span class="grow"></span>
     <button id="qBtn" class="icon" aria-label="Warteschlange" title="Warteschlange" hidden><span class="spin"></span><span id="qLbl">0</span></button>
@@ -279,7 +293,7 @@ button.danger,.link.danger{color:var(--err);border-color:var(--err)}
     <button id="layout" class="icon" aria-label="Listenansicht" title="Listenansicht"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 6h13M8 12h13M8 18h13"/><circle cx="3.5" cy="6" r="1"/><circle cx="3.5" cy="12" r="1"/><circle cx="3.5" cy="18" r="1"/></svg></button>
   </div>
   <div class="seg" role="tablist">
-    <button id="tAll" class="on">Alle</button><button id="tSer">Serien</button><button id="tCol">Sammlungen</button>
+    <span class="pair"><button id="tAll" class="on">Alle</button><button id="tSer">Serien</button></span><button id="tCol">Sammlungen</button>
     <label><input type="checkbox" id="onlyNew"> nur neue</label>
   </div>
   <div id="busyLine" hidden></div>
@@ -482,7 +496,7 @@ const $ = s => document.querySelector(s);
 const LANG = document.documentElement.lang==='en' ? 'en' : 'de';
 const LANG_FIXED = document.documentElement.dataset.langFixed==='1';
 const EN = {
-  "Eigenes Modell":"Custom model", "Ein Modell mit Serie, Folge und Bild für diesen Inhalt in TeddyCloud anlegen oder verwenden.":"Create or use a model with series, episode and picture for this content in TeddyCloud.", "Serie":"Series", "Folge":"Episode", "Modell-ID":"Model ID", "Vorhandenes verwenden (Serie, Folge und Bild bleiben)":"Use the existing one (series, episode and picture stay)", "Bild":"Picture", "kein Bild":"no picture", "Wählen …":"Choose …", "Bild entfernen":"Remove picture", "Diese TAF dem Modell zuordnen":"Link this TAF to the model", "TeddyCloud erkennt die TAF dann als Inhalt dieses Modells, auch auf anderen Figuren.":"TeddyCloud then recognizes the TAF as content of this model, also on other figures.", "Bild wählen":"Choose picture", "Modell „{id}“ gibt es schon: {name}":"Model “{id}” already exists: {name}", "Neues Modell mit der ID „{id}“":"New model with the ID “{id}”", "Diese TeddyCloud kann noch keine eigenen Modelle anlegen.":"This TeddyCloud cannot create custom models yet.", "Modell-ID: nur Kleinbuchstaben, Ziffern, - und _":"Model ID: only lowercase letters, digits, - and _", "Modell: Serie fehlt":"Model: series missing", "Lädt …":"Loading …", "Keine Bilder in diesem Ordner.":"No pictures in this folder.", "Übergeordneter Ordner":"Parent folder", "Cover":"Cover", "Cover (wird nach custom_img hochgeladen)":"Cover (uploaded to custom_img)", "Alle aufklappen":"Expand all", "Alle zuklappen":"Collapse all", "Entwurf verwerfen":"Discard draft", "Entwurf verwerfen (gespeicherte Zusammenstellungen bleiben)":"Discard draft (saved compilations stay)", "{n} Titel ▸":"{n} tracks ▸", "Titel und Kapitel: {t}":"Tracks and chapters: {t}", "Entwurf verworfen. Gespeicherte Zusammenstellungen bleiben.":"Draft discarded. Saved compilations stay.", "Erneut versuchen":"Retry", "Verwerfen?":"Discard?", "Alles abbrechen":"Cancel all", "hält an …":"stopping …", "Anhalten":"Stop", "Hält vor dem nächsten Schritt an. Ein laufendes Umwandeln in TeddyCloud wird noch fertig.":"Stops before the next step. An encode already running in TeddyCloud still finishes.", "Wirklich anhalten?":"Really stop?", "Laufenden anhalten und {n} wartende abbrechen?":"Stop the running job and cancel {n} waiting?", "Vorhandenes verwenden":"Use the existing one", "Gespeicherte Werte des vorhandenen Modells, sie bleiben unverändert:":"Saved values of the existing model; they stay unchanged:", "Optional: Serie, Folge und Bild für TeddyCloud, auch ohne Figur – z. B. zum Vorbereiten.":"Optional: series, episode and picture for TeddyCloud, also without a figure, e.g. to prepare one.", "Modell …":"Model …", "Modell entfernen":"Remove model", "Modell „{id}“ verwenden":"Use model “{id}”", "Modell „{id}“ anlegen":"Create model “{id}”", "TAF verknüpft":"TAF linked", "keine TAF verknüpft":"no TAF linked", "auch für „{n}“":"also for “{n}”", "„{n}“ behält ihr Modell":"“{n}” keeps its model", "keine Figur":"no figure", "Folge {i} von {n} wird geladen …":"Loading episode {i} of {n} …", "Laden fehlgeschlagen: {e}. Deine Auswahl bleibt, bitte nochmals versuchen.":"Loading failed: {e}. Your selection is kept, please try again.", "Ausgeblendete verbergen":"Hide hidden figures", "{n} ausgeblendete Figuren zeigen":"Show {n} hidden figures", "Titel Z–A":"Title Z–A", "Zuletzt geändert":"Recently modified", "Bereich":"Range", "Bereich: nach der zuletzt gewählten Folge die letzte antippen":"Range: after the last selected episode, tap the final one", "Letzte Folge antippen":"Tap the last episode", "Letztes Kettenglied antippen":"Tap the last link", "Kapitel dieser Folge":"Chapters of this episode", "Ein Kapitel für diese Folge":"One chapter for this episode", "Jeder Titel ein Kapitel":"Every track a chapter", "Keine Titel gefunden.":"No tracks found.", "Auch das Modell der Figur ändern":"Also change the figure's model", "Die Figur zeigt dann Name und Bild dieses Modells. Ohne Haken bleibt sie erkennbar, und das Modell erscheint in TeddyCloud als Inhalt.":"The figure then shows this model's name and picture. Without the tick it stays recognizable, and TeddyCloud shows the model as its content.", "Modell: TAF zuordnen oder Modell der Figur ändern, sonst wird es nicht verwendet":"Model: link the TAF or change the figure's model, otherwise it is not used", "Modell „{m}“":"model “{m}”",
+  "Eigenes Modell":"Custom model", "Ein Modell mit Serie, Folge und Bild für diesen Inhalt in TeddyCloud anlegen oder verwenden.":"Create or use a model with series, episode and picture for this content in TeddyCloud.", "Serie":"Series", "Folge":"Episode", "Modell-ID":"Model ID", "Vorhandenes verwenden (Serie, Folge und Bild bleiben)":"Use the existing one (series, episode and picture stay)", "Bild":"Picture", "kein Bild":"no picture", "Wählen …":"Choose …", "Bild entfernen":"Remove picture", "Diese TAF dem Modell zuordnen":"Link this TAF to the model", "TeddyCloud erkennt die TAF dann als Inhalt dieses Modells, auch auf anderen Figuren.":"TeddyCloud then recognizes the TAF as content of this model, also on other figures.", "Bild wählen":"Choose picture", "Modell „{id}“ gibt es schon: {name}":"Model “{id}” already exists: {name}", "Neues Modell mit der ID „{id}“":"New model with the ID “{id}”", "Diese TeddyCloud kann noch keine eigenen Modelle anlegen.":"This TeddyCloud cannot create custom models yet.", "Modell-ID: nur Kleinbuchstaben, Ziffern, - und _":"Model ID: only lowercase letters, digits, - and _", "Modell: Serie fehlt":"Model: series missing", "Lädt …":"Loading …", "Keine Bilder in diesem Ordner.":"No pictures in this folder.", "Übergeordneter Ordner":"Parent folder", "TeddyCloud öffnen":"Open TeddyCloud", "Markierung aufheben":"Remove mark", "als vorhanden markieren":"mark as present", "Gleiche Dateien wie in: {t}":"Same files as in: {t}", "Für Inhalte, die schon in TeddyCloud sind, aber nicht von teddybridge stammen":"For content that is already in TeddyCloud but did not come from teddybridge", "von Hand als vorhanden markiert":"marked as present by hand", "gleiche Dateien wie in: {t}":"same files as in: {t}", "Cover":"Cover", "Cover (wird nach custom_img hochgeladen)":"Cover (uploaded to custom_img)", "Alle aufklappen":"Expand all", "Alle zuklappen":"Collapse all", "Entwurf verwerfen":"Discard draft", "Entwurf verwerfen (gespeicherte Zusammenstellungen bleiben)":"Discard draft (saved compilations stay)", "{n} Titel ▸":"{n} tracks ▸", "Titel und Kapitel: {t}":"Tracks and chapters: {t}", "Entwurf verworfen. Gespeicherte Zusammenstellungen bleiben.":"Draft discarded. Saved compilations stay.", "Erneut versuchen":"Retry", "Verwerfen?":"Discard?", "Alles abbrechen":"Cancel all", "hält an …":"stopping …", "Anhalten":"Stop", "Hält vor dem nächsten Schritt an. Ein laufendes Umwandeln in TeddyCloud wird noch fertig.":"Stops before the next step. An encode already running in TeddyCloud still finishes.", "Wirklich anhalten?":"Really stop?", "Laufenden anhalten und {n} wartende abbrechen?":"Stop the running job and cancel {n} waiting?", "Vorhandenes verwenden":"Use the existing one", "Gespeicherte Werte des vorhandenen Modells, sie bleiben unverändert:":"Saved values of the existing model; they stay unchanged:", "Optional: Serie, Folge und Bild für TeddyCloud, auch ohne Figur – z. B. zum Vorbereiten.":"Optional: series, episode and picture for TeddyCloud, also without a figure, e.g. to prepare one.", "Modell …":"Model …", "Modell entfernen":"Remove model", "Modell „{id}“ verwenden":"Use model “{id}”", "Modell „{id}“ anlegen":"Create model “{id}”", "TAF verknüpft":"TAF linked", "keine TAF verknüpft":"no TAF linked", "auch für „{n}“":"also for “{n}”", "„{n}“ behält ihr Modell":"“{n}” keeps its model", "keine Figur":"no figure", "Folge {i} von {n} wird geladen …":"Loading episode {i} of {n} …", "Laden fehlgeschlagen: {e}. Deine Auswahl bleibt, bitte nochmals versuchen.":"Loading failed: {e}. Your selection is kept, please try again.", "Ausgeblendete verbergen":"Hide hidden figures", "{n} ausgeblendete Figuren zeigen":"Show {n} hidden figures", "Titel Z–A":"Title Z–A", "Zuletzt geändert":"Recently modified", "Bereich":"Range", "Bereich: nach der zuletzt gewählten Folge die letzte antippen":"Range: after the last selected episode, tap the final one", "Letzte Folge antippen":"Tap the last episode", "Letztes Kettenglied antippen":"Tap the last link", "Kapitel dieser Folge":"Chapters of this episode", "Ein Kapitel für diese Folge":"One chapter for this episode", "Jeder Titel ein Kapitel":"Every track a chapter", "Keine Titel gefunden.":"No tracks found.", "Auch das Modell der Figur ändern":"Also change the figure's model", "Die Figur zeigt dann Name und Bild dieses Modells. Ohne Haken bleibt sie erkennbar, und das Modell erscheint in TeddyCloud als Inhalt.":"The figure then shows this model's name and picture. Without the tick it stays recognizable, and TeddyCloud shows the model as its content.", "Modell: TAF zuordnen oder Modell der Figur ändern, sonst wird es nicht verwendet":"Model: link the TAF or change the figure's model, otherwise it is not used", "Modell „{m}“":"model “{m}”",
     'Sprache':'Language', 'Dateien':'Files', 'Bibliothek':'Library', 'Alle':'All', 'Serien':'Series', 'Sammlungen':'Collections',
   'Sortierung':'Sort order', 'Zuletzt hinzugefügt':'Recently added', 'Titel A–Z':'Title A–Z', 'Autor A–Z':'Author A–Z',
   'Kürzeste zuerst':'Shortest first', 'Längste zuerst':'Longest first', 'Suchen…':'Search…', 'Suche':'Search',
@@ -611,7 +625,8 @@ async function init(){
     if(cfg.auth) $('#logout').hidden=false;
     if(cfg.settings) $('#settingsLi').hidden=false;
     if(cfg.version) $('#ver').textContent=cfg.version;
-    if(cfg.readonly){ st.readonly=true; $('.brand').textContent=T('teddybridge (nur lesen)'); }
+    if(cfg.tcWeb){ const l=$('#tcLink'); l.href=cfg.tcWeb; l.hidden=false; }
+    if(cfg.readonly){ st.readonly=true; $('.brand .name').textContent=T('teddybridge (nur lesen)'); }
     document.querySelectorAll('.base').forEach(e=>e.textContent=cfg.tcBase);
     const so=load('sort'); if(so&&[...$('#sort').options].some(o=>o.value===so)) $('#sort').value=so;
     const srcs=(cfg.sources&&cfg.sources.length)?cfg.sources:['abs'];
@@ -686,7 +701,14 @@ async function browse(path){
     });
     st.items=(d.here.item?[d.here]:[]).concat(sortLocal(d.entries)); st.total=st.items.length; render();
     if(!st.items.length){ $('#empty').hidden=false; $('#empty').textContent=T('Keine Unterordner und keine Audiodateien.'); }
+    fsMatch(st.items.filter(x=>x.item));
   }catch(e){msg(e.message);}
+}
+// Gleiche Dateien wie schon übertragene (z. B. dasselbe Album früher aus Plex)? Im Hintergrund prüfen und verknüpfen
+async function fsMatch(items){
+  const ids=items.filter(x=>!st.present.has(markOf(x))&&!(st.partial&&st.partial[itemKey(x)])).map(x=>x.id).slice(0,200);
+  if(!ids.length||st.readonly) return;
+  try{ const r=await post('/api/fs/match',{lib:String(st.lib), ids}); if(r.linked){ await refreshPresent(); markTiles(); } }catch(e){ /* nur ein Komfort */ }
 }
 let loading=false;
 async function loadPage(){
@@ -820,7 +842,7 @@ function markTiles(){
     let b=t.querySelector('.badge:not(.warn)');
     if(has||q||part){ if(!b){b=el('span','badge'); t.append(b);}
       b.textContent=has||all?'✓ '+T('in TC'):q?'⏳ '+T('in Arbeit'):total?T('teilweise in TC ({n}/{m})',{n:part.n,m:total}):T('teilweise in TC ({n})',{n:part.n});
-      b.title=part?T('Enthalten in: {t}',{t:part.tafs.map(tafStem).join(', ')}):'';
+      b.title=part&&part.link==='manual'?T('von Hand als vorhanden markiert'):part&&part.link?T('gleiche Dateien wie in: {t}',{t:part.tafs.map(tafStem).join(', ')}):part?T('Enthalten in: {t}',{t:part.tafs.map(tafStem).join(', ')}):'';
       b.classList.toggle('q',q); b.classList.toggle('part',!!part&&!all); }
     else if(b) b.remove();
     // „in TC“: Tonie direkt an der Kachel zuweisen
@@ -876,6 +898,16 @@ async function openAlbumSongs(it){
     a.onclick=()=>{ st.view=back.view; st.items=back.items; st.total=back.total; render(); $('#crumb').replaceChildren(...back.crumb); };
     c.append(a, ` · ${d.name} – `);
     const all=el('a',null,T('alle hinzufügen')); all.onclick=()=>{ addMix(d.tracks); renderSongs(d.tracks); }; c.append(all);
+    // schon in TeddyCloud, aber nicht von teddybridge erkannt? Von Hand markieren (bzw. Markierung/Verknüpfung aufheben)
+    if(!st.readonly){
+      const key=itemKey({...it,source:st.src}), cur=st.partial&&st.partial[key], own=st.present.has(markOf({...it,source:st.src}));
+      if(!own){ const m=el('a'); let on=!!(cur&&cur.link);
+        const lbl=()=>{ m.textContent=on?T('Markierung aufheben'):T('als vorhanden markieren');
+          m.title=on&&cur&&cur.link==='files'?T('Gleiche Dateien wie in: {t}',{t:(cur.tafs||[]).map(tafStem).join(', ')}):T('Für Inhalte, die schon in TeddyCloud sind, aber nicht von teddybridge stammen'); };
+        lbl();
+        m.onclick=async()=>{ try{ await post('/api/links',{item:key, linked:!on}); on=!on; lbl(); await refreshPresent(); }catch(e){ msg(e.message); } };
+        c.append(' · ', m); }
+    }
     renderSongs(d.tracks);
   }catch(e){msg(e.message);}
 }

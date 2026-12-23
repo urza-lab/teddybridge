@@ -25,7 +25,7 @@ from .i18n import t
 from .clients import Abs, ApiError, Nd, Tc, check_id
 from .fs import Fs
 from .plex import KEY as PLEX_KEY, Plex, cover_id, num, track_artist
-from .library import Library
+from .library import Library, item_key
 from .tracks import Tracks, public
 from .worker import FINAL, MAX_FILES, Queue, Reserved, clean_folder, id8, series_list, series_seq, tracks_mark
 
@@ -337,7 +337,7 @@ def index(request: Request):
 
 @app.get("/api/config")
 def get_config():
-    return {"tcBase": CFG.tc_base, "maxFiles": MAX_FILES, "discord": bool(CFG.discord_webhook), "readonly": READONLY, "auth": CFG.ui_auth,
+    return {"tcBase": CFG.tc_base, "tcWeb": CFG.tc_web_url, "maxFiles": MAX_FILES, "discord": bool(CFG.discord_webhook), "readonly": READONLY, "auth": CFG.ui_auth,
             "lang": i18n.get(), "langFixed": bool(CFG.ui_lang), "version": __version__,
             "settings": bool(os.environ.get("TB_CONFIG_FILE")),
             "sources": (["abs"] if ABS else []) + (["nd"] if ND else []) + (["plex"] if PLEX else []) + (["fs"] if FS else [])}
@@ -778,6 +778,55 @@ def present():
     idx = _index()
     return {"base": CFG.tc_base, "ids": sorted(idx.by_mark), "tafs": {m: idx.paths(m) for m in sorted(idx.by_mark)},
             "partial": LIBRARY.contained(idx)}
+
+
+class LinkRequest(BaseModel):
+    item: str = Field(pattern=r"^(?:abs|nd|plex|fs):(?:pl|)?:?[A-Za-z0-9_\-./=+]{1,200}$")
+    linked: bool = True
+
+
+@app.post("/api/links")
+def set_link(req: LinkRequest):
+    """Von Hand als „in TeddyCloud vorhanden“ markieren bzw. die Markierung oder Verknüpfung aufheben.
+    Für Inhalte, die schon da sind, aber nicht von teddybridge stammen oder aus einer anderen Quelle kamen."""
+    if READONLY:
+        raise HTTPException(403, t("Nur-Lese-Modus: Übertragen ist deaktiviert"))
+    if req.linked:
+        LIBRARY.link(req.item, "", "manual")
+    else:
+        LIBRARY.unlink(req.item)
+    return {"ok": True}
+
+
+class FsMatchRequest(BaseModel):
+    lib: str = Field(max_length=10)
+    ids: list[str] = Field(max_length=200)
+
+
+@app.post("/api/fs/match")
+def fs_match(req: FsMatchRequest):
+    """Ordner der Dateiquelle mit übertragenen Dateien abgleichen: gleiche Prüfsummen wie die Quelldateien
+    einer vorhandenen TAF (z. B. dasselbe Album, früher aus Plex übertragen) -> verknüpfen."""
+    if not FS:
+        raise HTTPException(404, t("Dateiquelle ist nicht konfiguriert"))
+    idx, have, linked, checked = _index(), LIBRARY.links(), 0, 0
+    for iid in req.ids:
+        try:
+            mark = FS.mark(req.lib, iid)
+            key = item_key("fs", req.lib, iid, mark=mark)
+            if mark in idx.by_mark or key in have:
+                continue
+            _, _, files, _ = FS.item(req.lib, iid)
+            if not files or len(files) > 300:
+                continue
+            checked += 1
+            hit = LIBRARY.match(idx, [LIBRARY.cached_fp(p) for p in files])
+            if hit:
+                LIBRARY.link(key, hit, "files")
+                linked += 1
+        except (ApiError, OSError, HTTPException) as e:
+            log.info("Abgleich %s übersprungen: %s", iid, e)
+    return {"checked": checked, "linked": linked}
 
 
 @app.post("/api/present/rescan")
