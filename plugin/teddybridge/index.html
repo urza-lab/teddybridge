@@ -118,30 +118,41 @@
     if (t) u.hash = 'theme=' + t;
     frame.src = u.href;
   }
-  // Fill the visible height below the frame's top edge. TeddyCloud web v1 sizes the plugin frame to its content
-  // (so the body gets the height); web v2 (class "plugin-frame") gives the frame a fixed height and shows a fixed
-  // tab bar at the bottom on phones (so the frame itself gets the height, minus the tab bar).
+  // Fill the visible height between the frame's top edge and what TeddyCloud shows below it, so that teddybridge's
+  // bar at the bottom stays in view and the page itself does not scroll. TeddyCloud web v1 only ever makes the plugin
+  // frame taller (it takes its current height as the minimum), so the height is set here, also when the window gets
+  // smaller; below the frame are a margin and the footer. Web v2 (class "plugin-frame") shows a fixed tab bar on phones.
   function fit() {
     try {
       const fe = window.frameElement;
       if (!fe) return;
-      const pw = parent, vh = pw.visualViewport ? pw.visualViewport.height : pw.innerHeight;
-      const top = fe.getBoundingClientRect().top + pw.scrollY;
-      const v2 = fe.classList.contains('plugin-frame');
-      let bottom = 24;
-      if (v2) {
-        bottom = 8;
-        const tb = pw.document.querySelector('.tabbar');
+      const pw = parent, pd = pw.document, vh = pw.visualViewport ? pw.visualViewport.height : pw.innerHeight;
+      const r = fe.getBoundingClientRect(), top = r.top + pw.scrollY;
+      let bottom = 8;
+      if (fe.classList.contains('plugin-frame')) {
+        const tb = pd.querySelector('.tabbar');
         if (tb && pw.getComputedStyle(tb).display !== 'none') bottom += tb.getBoundingClientRect().height;
+      } else {
+        const ft = pd.getElementById('teddycloud-footer');
+        if (ft) {
+          const f = ft.getBoundingClientRect(), pos = pw.getComputedStyle(ft).position;
+          // a footer that follows the frame: the margin between them stays as it is; one that sticks: only its height
+          // (the smallest one seen: a page shorter than the window puts the footer further down)
+          if (pos === 'static' || pos === 'relative') fit.gap = Math.min(fit.gap ?? 80, Math.max(0, f.top - r.bottom));
+          bottom = f.height + (pos === 'static' || pos === 'relative' ? fit.gap : 8);
+        } else bottom = 24;
       }
       const h = Math.max(360, Math.floor(vh - top - bottom));
+      if (h === fit.h && Math.abs(r.height - h) < 1) return;
+      fit.h = h;
       document.body.style.minHeight = '0';
       document.body.style.height = h + 'px';
-      if (v2) fe.style.height = h + 'px';
+      fe.style.height = h + 'px';
       if (!fit.on) {
         fit.on = true;
         pw.addEventListener('resize', fit);
         if (pw.visualViewport) pw.visualViewport.addEventListener('resize', fit);
+        setInterval(fit, 1000); // the header, the footer or the frame's height changed
       }
     } catch (e) { /* not same-origin: keep 100vh */ }
   }
