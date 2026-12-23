@@ -168,6 +168,28 @@ def main():
         st = {x["title"]: x for x in js}
         check([st[f"W{k}"]["state"] for k in range(4)] == ["done", "cancelled", "done", "done"] and not st["W1"]["tafs"], "abgebrochener nicht übertragen")
         check(st["W3"]["finished"] < st["W2"]["finished"], "in der neuen Reihenfolge abgearbeitet")
+
+        print("Laufenden anhalten")
+        c.post("/api/jobs/clear")
+        httpx.post(UP + "/_mock/encode-delay", json={"secs": 1.5})
+        r = c.post("/api/jobs", json={"items": [{"id": e2e.C, "split": True}]})  # 100 Dateien -> 2 Teile
+        for _ in range(100):
+            j = c.get("/api/jobs").json()[0]
+            if j["state"] == "encoding":
+                break
+            time.sleep(0.1)
+        c.post("/api/jobs", json={"items": [comp("Danach", al[:1])]})
+        r = c.post(f"/api/jobs/{j['id']}/stop")
+        check(r.status_code == 200 and c.get("/api/jobs").json()[0].get("stopping"), "anhalten angenommen, als „hält an“ sichtbar")
+        r = c.post("/api/jobs/stop-all").json()
+        check(r == {"stopped": 1, "cancelled": 1}, f"alles abbrechen: Zahlen ({r})")
+        js = {x["title"]: x for x in wait_jobs(c, 2)}
+        httpx.post(UP + "/_mock/encode-delay", json={"secs": 0.05})
+        x = next(v for k, v in js.items() if k != "Danach")
+        check(x["state"] == "cancelled" and len(x["tafs"]) == 1 and "angehalten" in x["note"] and os.path.exists(os.path.join(lib, x["tafs"][0])),
+              f"laufendes Umwandeln fertig, Teil 2 ausgelassen ({x['state']} {x['tafs']} {x['note']})")
+        check(js["Danach"]["state"] == "cancelled" and not any(d.startswith("_src_") for _, ds, _ in os.walk(lib) for d in ds), "wartender abgebrochen, keine Reste")
+        check(c.post(f"/api/jobs/{x['id']}/stop").status_code == 409, "fertigen anhalten: abgelehnt")
         check(c.post("/api/jobs/clear").status_code == 200 and c.get("/api/jobs").json() == [], "aufgeräumt")
 
         print("Gespeicherte Zusammenstellungen")

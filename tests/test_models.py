@@ -155,6 +155,54 @@ def main():
               f"neues Modell B mit der TAF verknüpft, Figur spielt sie und behält ihr Modell ({r.text[:120]})")
         c.post("/api/jobs/clear")
 
+        print("Modell ohne Figur beim Übertragen")
+        c.post("/api/jobs/clear")
+        n = len(httpx.get(UP + "/_mock/tags").json()["sets"])
+        r = c.post("/api/jobs", json={"items": [{"id": "f0050000-0000-4000-8000-000000000105"}], "model": {"model": "vorrat", "series": "Vorrat", "episodes": "Eins", "link": True, "figure": True}})
+        j = wait_jobs(c, 1)[0]
+        for _ in range(30):
+            j = c.get("/api/jobs").json()[0]
+            if j["tonie_result"]:
+                break
+            __import__("time").sleep(0.1)
+        ms = {m["model"]: m for m in httpx.get(UP + "/_mock/models").json()}
+        check(r.status_code == 200 and j["tonie_ok"] and ms.get("vorrat", {}).get("audio_id") and len(httpx.get(UP + "/_mock/tags").json()["sets"]) == n,
+              f"Modell angelegt und mit der neuen TAF verknüpft, keine Figur verändert ({j['tonie_result']})")
+        c.post("/api/jobs/clear")
+        r = c.post("/api/jobs", json={"items": [{"id": e2e.F2}], "model": {"model": "fuer-spaeter", "series": "Für später", "link": False}})
+        for _ in range(60):
+            j = c.get("/api/jobs").json()[0]
+            if j["tonie_result"]:
+                break
+            __import__("time").sleep(0.1)
+        ms = {m["model"]: m for m in httpx.get(UP + "/_mock/models").json()}
+        check(j["tonie_ok"] and "fuer-spaeter" in ms and "audio_id" not in ms["fuer-spaeter"], f"Modell ohne Verknüpfung, für später ({j['tonie_result']})")
+        r = c.post("/api/jobs", json={"items": [{"id": A}, {"id": B}], "model": {"model": "x", "series": "X"}})
+        check(r.status_code == 422, "Modell bei mehreren Aufträgen: abgelehnt")
+
+        print("Cover als Modellbild")
+        c.post("/api/jobs/clear")
+        r = c.post("/api/jobs", json={"items": [{"id": "f0060000-0000-4000-8000-000000000106"}],
+                                      "model": {"model": "mit-cover", "series": "Mit Cover", "cover": "/api/cover/f0060000-0000-4000-8000-000000000106", "link": False}})
+        for _ in range(60):
+            j = c.get("/api/jobs").json()[0]
+            if j["tonie_result"]:
+                break
+            __import__("time").sleep(0.1)
+        ms = {m["model"]: m for m in httpx.get(UP + "/_mock/models").json()}
+        pic = ms.get("mit-cover", {}).get("pic", "")
+        check(pic.startswith("/custom_img/teddybridge-mit-cover.") and os.path.isfile(os.path.join(lib + "_www", pic.lstrip("/"))),
+              f"Cover nach custom_img hochgeladen und als Bild gesetzt ({pic} {j['tonie_result']})")
+        r = c.post("/api/jobs", json={"items": [{"id": "f0060000-0000-4000-8000-000000000106"}],
+                                      "model": {"model": "boeses-cover", "series": "X", "cover": "https://evil.example/x.png", "link": False}})
+        for _ in range(60):
+            j = c.get("/api/jobs").json()[0]
+            if j["tonie_result"]:
+                break
+            __import__("time").sleep(0.1)
+        ms = {m["model"]: m for m in httpx.get(UP + "/_mock/models").json()}
+        check("boeses-cover" in ms and "pic" not in ms["boeses-cover"], "fremde Cover-Adresse: ignoriert, Modell ohne Bild")
+
         print("Alte TeddyCloud ohne eigene Modelle")
         c = start("--tc-old")
         a = wait_jobs(c, 1) if c.post("/api/jobs", json={"items": [{"id": A}]}).status_code == 200 else None

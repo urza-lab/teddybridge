@@ -2,6 +2,7 @@
 import base64
 import hashlib
 import http.client
+import tempfile
 import secrets
 import logging
 import os
@@ -475,7 +476,7 @@ class Tc:
                 return f.get("size")
         return None
 
-    def _send_upload(self, rel_dir, local_path, name):
+    def _send_upload(self, rel_dir, local_path, name, special="library"):
         """multipart-Upload mit http.client, gibt den HTTP-Status zurück.
         Grund (am echten Server gemessen, 2026-11-07): TeddyCloud (multipart_handle) wertet
         ein httpReceive mit 0 Bytes direkt nach den Headern als Ende des Bodys und antwortet
@@ -493,7 +494,7 @@ class Tc:
         conn = conn_cls(u.hostname, u.port, timeout=600)
         try:
             conn.putrequest("POST", u.path.rstrip("/") + "/api/fileUpload?"
-                            + urllib.parse.urlencode({"path": rel_dir, **self.LIB}))
+                            + urllib.parse.urlencode({"path": rel_dir, "special": special}))
             conn.putheader("Content-Type", f"multipart/form-data; boundary={b}")
             conn.putheader("Content-Length", str(len(head) + size + len(tail)))
             conn.putheader("User-Agent", UA)
@@ -617,6 +618,23 @@ class Tc:
                     if isinstance(f, dict) and f.get("name") not in (None, ".", "..")]
         except (ValueError, KeyError, AttributeError):
             return None
+
+    def upload_img(self, data, name):
+        """Bild nach www/custom_img hochladen (für eigene Modelle). -> Pfad für „pic“, z. B. /custom_img/x.jpg"""
+        with tempfile.NamedTemporaryFile(suffix=os.path.splitext(name)[1]) as fh:
+            fh.write(data)
+            fh.flush()
+            try:
+                old = self._session
+                status, www = self._send_upload("", fh.name, name, special="custom_img")
+                if status == 401 and self._creds and not www:
+                    self._login(old)
+                    status, www = self._send_upload("", fh.name, name, special="custom_img")
+            except (OSError, http.client.HTTPException) as e:
+                raise ApiError(t("TeddyCloud: Bild nicht hochgeladen ({err})", err=type(e).__name__)) from None
+        if status != 200:
+            raise ApiError(t("TeddyCloud: Bild nicht hochgeladen (HTTP {status})", status=status))
+        return "/custom_img/" + name
 
     def raw_get(self, path, what):
         """GET auf TeddyCloud ohne Bibliotheks-Parameter (z. B. Tonie-Bilder) -> httpx.Response"""

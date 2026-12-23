@@ -77,6 +77,13 @@ def id8(item_id, source="abs", kind="album", songs=None):
     return ("p" if kind == "playlist" else "n") + item_id[:7]
 
 
+class Stopped(Exception):
+    """Auftrag auf Wunsch an einer sicheren Stelle angehalten; done = schon fertige TAFs."""
+    def __init__(self, done):
+        super().__init__("stopped")
+        self.done = done
+
+
 def joins_key(joins):
     """Eigene Kapitel als Text für Kennzeichen: Positionen der verbundenen Titel, "" ohne Verbindungen."""
     return ",".join(str(k) for k, j in enumerate(joins or []) if k and j)
@@ -414,6 +421,7 @@ class Queue:
         self.ids = itertools.count(1)
         self.changed = time.time()  # für den Status-Cache
         self.on_final = None  # main setzt das: vorgemerkten Tonie zuweisen (jid, job)
+        self.stopping = set()  # laufende Aufträge, die an der nächsten sicheren Stelle anhalten
         self.speed, self.bps = ENC_SPEED, TAF_BPS
         try:  # eigene Verbindung, weil der Worker-Thread während des Umwandelns blockiert wartet
             self.tc_poll = type(tc)(cfg)
@@ -423,7 +431,7 @@ class Queue:
 
     # ---------- öffentliche API
 
-    def submit(self, items, subfolder=None, bundle=None, chapter_min=0, tonie=None):
+    def submit(self, items, subfolder=None, bundle=None, chapter_min=0, tonie=None, model=None):
         """bundle: Name einer Sammel-TAF – dann werden alle items (in dieser Reihenfolge) zu *einer* TAF.
         chapter_min: Dateien ohne Kapitelmarken bekommen etwa alle so viele Minuten ein Kapitel (0 = aus)."""
         sub = clean_folder(subfolder) if subfolder else None
@@ -462,7 +470,7 @@ class Queue:
                     "parts_min": int(it.get("parts_min") or 0), "chapter_min": int(chapter_min or 0),
                     "folder": join_rel(self.cfg.tc_base, sub) if sub else None,
                     "state": "waiting", "n": 0, "m": 0, "part": 0, "parts": 0, "error": None,
-                    "taf": None, "tafs": [], "tonie": dict(tonie) if tonie else None, "tonie_result": None, "tonie_ok": None, "check": None, "warning": None, "note": None,
+                    "taf": None, "tafs": [], "tonie": dict(tonie) if tonie else None, "model": dict(model) if model else None, "tonie_result": None, "tonie_ok": None, "check": None, "warning": None, "note": None,
                     "seq": 0, "secs": None, "eta": None, "pct": None, "created": time.time(), "finished": None,
                     "lang": i18n.get(),  # Sprache der Meldungen/Ordnernamen: die der Anfrage beim Einreihen
                 }
@@ -494,6 +502,25 @@ class Queue:
         log.info("Auftrag %s abgebrochen (wartete noch)", jid)
         self._check_batch(bid)
         return None
+
+    def stop(self, jid):
+        """Laufenden Auftrag an der nächsten sicheren Stelle anhalten (#14): vor dem nächsten Herunterladen bzw. Teil.
+        Ein Umwandeln in TeddyCloud läuft zu Ende, damit keine halbe TAF liegen bleibt. -> None, sonst 'missing'/'notrunning'"""
+        with self.lock:
+            job = self.jobs.get(jid)
+            if not job:
+                return "missing"
+            if jid in self.waiting or job["state"] in FINAL:
+                return "notrunning"
+            self.stopping.add(jid)
+            job["stopping"] = True
+        log.info("Auftrag %s: wird angehalten", jid)
+        return None
+
+    def _check_stop(self, jid, done):
+        """Sichere Stelle: angehalten werden? done = schon fertige TAFs dieses Auftrags."""
+        if jid in self.stopping:
+            raise Stopped(done)
 
     def reorder(self, ids):
         """Wartende Aufträge in diese Reihenfolge bringen; nicht genannte (inzwischen dazugekommene) folgen danach."""
@@ -554,16 +581,25 @@ class Queue:
     def _run_one(self, jid, job):
         try:
             self._process(jid, job)
+        except Stopped as e:
+            tafs = e.done
+            note = t("angehalten") + (" · " + t("fertig: {t}", t=", ".join(p.rsplit("/", 1)[-1] for p in tafs)) if tafs else
+                                      " · " + t("keine TAF erstellt"))
+            if job.get("tonie") or job.get("model"):
+                note += " · " + t("Tonie und Modell bleiben unverändert")
+            self._set(jid, state="cancelled", finished=time.time(), eta=0, note=note, tafs=tafs)
+            log.info("Auftrag %s: angehalten (%d TAF fertig)", jid, len(tafs))
         except ApiError as e:
             self._fail(jid, str(e))
         except Exception as e:  # nie Details mit evtl. Geheimnissen ausgeben
             log.exception("Unerwarteter Fehler bei Auftrag %s", jid)
             self._fail(jid, t("interner Fehler ({name})", name=type(e).__name__))
+        self.stopping.discard(jid)
         self.changed = time.time()
         try:  # vorgemerkter Tonie (seit 1.5.1): erst nach dem Abschluss zuweisen
             with self.lock:
                 final = dict(self.jobs[jid])
-            if final.get("tonie") and final["state"] in ("done", "skipped") and self.on_final:
+            if (final.get("tonie") or final.get("model")) and final["state"] in ("done", "skipped") and self.on_final:
                 self.on_final(jid, final)
                 self.changed = time.time()
         except Exception:
@@ -826,6 +862,7 @@ class Queue:
             with tempfile.TemporaryDirectory(prefix="teddybridge-", dir=tmpbase) as tmp:
                 cache, n = {}, 0
                 for k, unit in enumerate(todo, 1):
+                    self._check_stop(jid, [])
                     for p in unit:  # Quelldateien holen (jede nur einmal, auch wenn mehrere Kapitel daraus kommen)
                         if id(p["f"]) not in cache:
                             n += 1
@@ -854,6 +891,7 @@ class Queue:
                     for fid in [fid for fid, last in last_use.items() if last == k - 1 and fid in cache]:
                         os.remove(cache.pop(fid))  # wird nicht mehr gebraucht
             for k, (taf, chunk) in enumerate(plan, 1):
+                self._check_stop(jid, [join_rel(folder, x) for x, _ in plan[:k - 1]])  # fertige Teile bleiben
                 self._set(jid, state="encoding", part=k, pct=0, eta=int(enc_est(k - 1)))
                 sources = [f"{src}/{srcname[id(u)]}" for u in chunk]
                 log.info("Auftrag %s: wandle %d Dateien um (Teil %d/%d)", jid, len(sources), k, len(plan))
@@ -888,6 +926,7 @@ class Queue:
                         stop.set()
             self._verify(jid, folder, [(taf, len(chunk)) for taf, chunk in plan])
             self._remember(jid, job, folder, {taf: partno[taf] for taf, _ in plan}, nparts, files)
+            self._check_stop(jid, [join_rel(folder, x) for x, _ in plan])  # alles fertig, aber Tonie/Modell auslassen
         finally:
             self.library.invalidate()
             if created_src:
