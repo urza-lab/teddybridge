@@ -40,7 +40,30 @@ def wait(url, cond=lambda r: True, timeout=30):
     raise SystemExit(f"keine Antwort: {url}")
 
 
+def favicons():
+    """Favicon als data:-URL: ein HTML-Parser muss die ganze Adresse lesen, das SVG muss gültig sein (#8)"""
+    from html.parser import HTMLParser
+    from urllib.parse import unquote
+    import xml.etree.ElementTree as ET
+    for name in ("index", "login", "setup"):
+        hrefs = []
+
+        class P(HTMLParser):
+            def handle_starttag(self, tag, attrs):
+                a = dict(attrs)
+                if tag == "link" and a.get("rel") == "icon":
+                    hrefs.append(a.get("href") or "")
+        P().feed(open(os.path.join(ROOT, "app", "static", name + ".html"), encoding="utf-8").read())
+        ok = len(hrefs) == 1 and hrefs[0].startswith("data:image/svg+xml,")
+        try:
+            ok = ok and ET.fromstring(unquote(hrefs[0].split(",", 1)[1])).tag.endswith("svg")
+        except ET.ParseError:
+            ok = False
+        check(ok, f"Favicon in {name}.html vollständig und gültiges SVG")
+
+
 def main():
+    favicons()
     tmp = tempfile.mkdtemp(prefix="tb-setup-")
     cfgdir = os.path.join(tmp, "config")
     os.makedirs(cfgdir)

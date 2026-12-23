@@ -18,7 +18,26 @@ TOKEN = "plextoken-Geheim42"
 CHS = [4.0, 6.0, 5.0]
 
 
+def old_plex():
+    """Plex lehnt „album.“-Sortierfelder mit HTTP 400 ab -> noch einmal ohne Präfix (#12)"""
+    sys.path.insert(0, ROOT)
+    from types import SimpleNamespace
+    from app.plex import Plex
+    seen = []
+
+    def handle(req):
+        seen.append(req.url.params.get("sort"))
+        if "album." in (req.url.params.get("sort") or ""):
+            return httpx.Response(400)
+        return httpx.Response(200, json={"MediaContainer": {"totalSize": 1, "Metadata": [{"ratingKey": "1"}]}})
+    p = Plex(SimpleNamespace(plex_url="http://plex.invalid/", plex_token="x"))
+    p.c = httpx.Client(base_url="http://plex.invalid/", transport=httpx.MockTransport(handle))
+    al, total = p.albums("2", "addedAt:1", 0, 10)
+    check(total == 1 and seen == ["album.addedAt:desc", "addedAt:desc"], f"ältere Plex-Version: Sortierung ohne Präfix wiederholt {seen}")
+
+
 def main():
+    old_plex()
     tmp = tempfile.mkdtemp(prefix="tb-plex-")
     lib, keep = os.path.join(tmp, "tclib"), os.path.join(tmp, "keep")
     ff, extra = bool(shutil.which("ffmpeg")), []
@@ -66,6 +85,13 @@ def main():
         check(d["total"] == 65 and len(d["items"]) == 48 and len(d2["items"]) == 17, "Alben seitenweise mit Gesamtzahl")
         check([x["title"] for x in d["items"][:2]] == ["Abbruch", "Altes Album"] and d["items"][1]["files"] == 2 and d["items"][1]["author"] == "Rolf", "Titel A–Z, Anzahl, Künstler")
         check(get("libraries/2/items", sort="addedAt", desc=True)["items"][0]["title"] == "Lieblingslieder", "zuletzt hinzugefügt")
+        # Sortierung nach Feldern des Albums, nicht des Künstlers, auch über Seiten hinweg (#12)
+        tit = [x["title"] for x in d["items"] + d2["items"]]
+        check(tit == sorted(tit, key=str.lower), "Titel A–Z über zwei Seiten nach Albumtitel")
+        new = [x["added"] for p in (0, 1) for x in get("libraries/2/items", sort="addedAt", desc=True, limit=48, page=p)["items"]]
+        check(len(new) == 65 and new == sorted(new, reverse=True), "zuletzt hinzugefügt über zwei Seiten nach Album")
+        au = [(x["author"], x["title"].lower()) for p in (0, 1) for x in get("libraries/2/items", sort="media.metadata.authorName", limit=48, page=p)["items"]]
+        check(au == sorted(au) and au[0][0] == "Rolf", "Künstler A–Z, darin Albumtitel")
         arts = get("libraries/2/series")
         check([a["name"] for a in arts] == ["Rolf", "Viele", "Zirkusband"], "Künstler")
         check([a["title"] for a in get("libraries/2/series/201/items")["items"]] == ["Altes Album", "Lieblingslieder"], "Alben eines Künstlers nach Jahr")

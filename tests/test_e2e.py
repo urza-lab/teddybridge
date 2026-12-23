@@ -408,7 +408,6 @@ print("RESULT" + json.dumps(out))
         c.post("/api/jobs", json={"items": [{"id": C, "split": True}]})
         jc = wait_jobs(c, 1)[0]
         check(jc["state"] == "done" and jc["parts"] == 1 and jc["m"] == 50 and os.path.exists(p2), "fehlender Teil wird nachgeholt, vorhandener nicht doppelt")
-
         print("Teile nach Dauer")
         r = c.post("/api/jobs", json={"items": [{"id": C, "parts_min": 60, "split": True}]})
         check(r.status_code == 422, "Teile nach Dauer + Aufteilen: abgelehnt")
@@ -831,6 +830,12 @@ print("RESULT" + json.dumps(out))
             c.post("/api/jobs/clear")
             c.post("/api/jobs", json={"items": [{"id": eb["Lang"]["id"], "source": "fs", "lib": "0", "merge": True}]})
             check(wait_jobs(c, 1)[0]["state"] == "skipped", "erneut zusammenfügen: übersprungen")
+            c.post("/api/jobs/clear")
+            # 130 Dateien, selbst zu 13 Kapiteln verbunden: zählt als 13, nicht als 130 (#3)
+            c.post("/api/jobs", json={"items": [{"id": eb["Lang"]["id"], "source": "fs", "lib": "0", "joins": [k % 10 != 0 for k in range(130)]}]})
+            j = wait_jobs(c, 1)[0]
+            check(j["state"] == "done" and (j["check"] or "").startswith("13 Kapitel"),
+                  f"130 Dateien zu 13 Kapiteln verbunden: eine TAF ohne Aufteilen ({j.get('error') or j.get('check')})")
             c.post("/api/jobs/clear")
             c.post("/api/jobs", json={"items": [{"id": gross["id"], "source": "fs", "lib": "0", "merge": True}]})
             check(wait_jobs(c, 1)[0]["state"] == "skipped", "schon als Teile vorhanden: Zusammenfügen übersprungen (kein Duplikat)")

@@ -89,6 +89,13 @@ def joins_key(joins):
     return ",".join(str(k) for k, j in enumerate(joins or []) if k and j)
 
 
+def joined_count(joins, n):
+    """Kapitel nach eigenen Verbindungen (gleiche Zählung wie in der Oberfläche); n, wenn keine passen."""
+    if not joins_key(joins) or len(joins) != n:
+        return n
+    return sum(1 for k, j in enumerate(joins) if not (k and j))
+
+
 def apply_joins(pieces, joins_by_book, titles):
     """Eigene Kapitel einzelner Hörbücher/Alben auf die Stücke übertragen ('join' = ins Kapitel davor).
     Passt die Zahl der Titel nicht mehr (Quelle geändert), bleibt das Hörbuch wie es ist -> Hinweise."""
@@ -745,6 +752,8 @@ class Queue:
         else:
             title, parts, seq, files = self._prepare_bundle(job) if bundle else self._prepare(job)
         count = len(picked or files)
+        if not picked and not bundle and not job.get("parts_min") and joins_key(job.get("joins")):
+            count = min(count, joined_count(job["joins"], len(expand(files))))  # selbst verbundene Titel = ein Kapitel (#3)
         folder = fit_folder(base, job["subfolder"].split("/") if job["subfolder"] else parts)
         self._set(jid, title=title, folder=folder)
 

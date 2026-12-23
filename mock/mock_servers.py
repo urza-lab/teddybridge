@@ -750,6 +750,7 @@ PLEX_ARTISTS, PLEX_ALBUMS, PLEX_TRACKS = {}, {}, {}
 def _plex_album(rk, section, artist_rk, artist, title, songs, year, added):
     """songs: [(ratingKey, Titel, CD, Nummer, Interpret|None)]"""
     PLEX_ARTISTS.setdefault(artist_rk, {"ratingKey": artist_rk, "type": "artist", "title": artist, "_section": section,
+                                        "addedAt": int(artist_rk) % 100,  # Künstler: andere Reihenfolge als ihre Alben
                                         "thumb": f"/library/metadata/{artist_rk}/thumb/1700000000"})
     PLEX_ALBUMS[rk] = {"ratingKey": rk, "type": "album", "title": title, "parentTitle": artist, "parentRatingKey": artist_rk,
                        "year": year, "addedAt": added, "leafCount": len(songs), "thumb": f"/library/metadata/{rk}/thumb/1700000001",
@@ -841,8 +842,13 @@ class PlexHandler(Base):
                 res = [x for x in res if x.get("parentRatingKey") == q["artist.id"]]
             for f in reversed([f for f in q.get("sort", "").split(",") if f]):
                 name, _, way = f.partition(":")
-                field = {"titleSort": "title", "album.titleSort": "title", "artist.titleSort": "parentTitle"}.get(name, name)
-                res.sort(key=lambda x: x.get(field) or 0, reverse=way == "desc")
+                typ, _, name = name.rpartition(".")
+                field = "title" if name == "titleSort" else name
+                if q["type"] == "9" and typ != "album":
+                    # wie Plex in einer Musikbibliothek: ohne „album.“ gilt das Feld des Künstlers (#12)
+                    res.sort(key=lambda x: PLEX_ARTISTS[x["parentRatingKey"]].get(field) or 0, reverse=way == "desc")
+                else:
+                    res.sort(key=lambda x: x.get(field) or 0, reverse=way == "desc")
             return self._list(res)
         if p[:2] == ["library", "metadata"]:
             if len(p) == 4 and p[3] == "children":

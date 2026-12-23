@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<link rel="icon" href="data:image/svg+xml,%3Csvg viewBox="0 0 32 32" xmlns="http://www.w3.org/2000/svg"%3E%3Crect width="32" height="32" rx="8" fill="%23d9480f"/%3E%3Ccircle cx="10" cy="10" r="4" fill="%23fff"/%3E%3Ccircle cx="22" cy="10" r="4" fill="%23fff"/%3E%3Cpath d="M4 25h24M7 25c2-8 16-8 18 0" fill="none" stroke="%23fff" stroke-width="3" stroke-linecap="round"/%3E%3Cpath d="M11 25v-3.5M16 25v-5M21 25v-3.5" stroke="%23fff" stroke-width="2" stroke-linecap="round"/%3E%3C/svg%3E">
+<link rel="icon" href="data:image/svg+xml,%3Csvg viewBox='0 0 32 32' xmlns='http://www.w3.org/2000/svg'%3E%3Crect width='32' height='32' rx='8' fill='%23d9480f'/%3E%3Ccircle cx='10' cy='10' r='4' fill='%23fff'/%3E%3Ccircle cx='22' cy='10' r='4' fill='%23fff'/%3E%3Cpath d='M4 25h24M7 25c2-8 16-8 18 0' fill='none' stroke='%23fff' stroke-width='3' stroke-linecap='round'/%3E%3Cpath d='M11 25v-3.5M16 25v-5M21 25v-3.5' stroke='%23fff' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E">
 <title>teddybridge</title>
 <style>
 :root{--bg:#f6f5f2;--card:#fff;--fg:#1d1d1f;--mut:#6b6b70;--line:#dedcd6;--acc:#d9480f;--acc-fg:#fff;--ok:#2b8a3e;--err:#c92a2a;--sel:#fff1e6;--shade:rgba(20,20,30,.45);
@@ -544,7 +544,7 @@ const EN = {
   'Suche: „{q}“':'Search: “{q}”', ' (Ordnernamen)':' (folder names)', 'Titel':'Tracks',
   '{n} Alben':'{n} albums', '{n} Folgen':'{n} episodes', '{n} Hörspiele':'{n} audiobooks',
   'Keine Playlists in {src}. Zusammenstellung: Titel über „Titel“ bei einem Album oder über die Suche hinzufügen.':'No playlists in {src}. Compilation: add tracks via “Tracks” on an album or via search.',
-  '{n} Unterordner':'{n} subfolders', 'Folge {n}':'Episode {n}', '{n} Dateien':'{n} files',
+  '{n} Unterordner':'{n} subfolders', 'Folge {n}':'Episode {n}', '{n} Dateien':'{n} files', '{n} Dateien · max. {max} Kapitel pro TAF · zusammenfügen oder aufteilen':'{n} files · max. {max} chapters per TAF · merge or split',
   'Ordner ▸':'Folder ▸', 'Titel ▸':'Tracks ▸', 'in TC':'in TC', 'in Arbeit':'in progress',
   'Als eine TAF ({n})':'As one TAF ({n})',
   '‹ zurück':'‹ back', 'alle hinzufügen':'add all', 'Zur Zusammenstellung':'Add to compilation',
@@ -819,7 +819,7 @@ function render(){
       b.onclick=e=>{e.stopPropagation(); openAlbumSongs(it);}; m.append(b);
     }
     const ck=el('div','check'); ck.setAttribute('aria-hidden','true'); t.append(m, ck);
-    if(it.files>st.max) t.append(el('span','badge warn',T('{n} Dateien',{n:it.files})));
+    if(it.files>st.max){ const bd=el('span','badge warn',T('{n} Dateien',{n:it.files})); bd.title=T('{n} Dateien · max. {max} Kapitel pro TAF · zusammenfügen oder aufteilen',{n:it.files,max:st.max}); t.append(bd); }
     t.setAttribute('role','checkbox'); t.tabIndex=0;
     t.onclick=e=>{ if(rangeHit('tiles',it)) return; toggle(it,e.shiftKey); };
     if(!st.readonly) longPress(t,()=>{ if(!st.sel.has(it.id)) toggle(it,false); st.last=it.id; t.classList.add('rstart');
@@ -1148,9 +1148,11 @@ function renderSelList(){
     li.append(n,b); ol.append(li); return;
   }
   const bundle=st.sel.size>=2&&$('#bundle').checked, arr=[...st.sel.values()];
-  $('#selHead').hidden=st.readonly||arr.filter(it=>!(it.files<=1)).length<2;
+  $('#selHead').hidden=st.readonly||arr.filter(maybeMulti).length<2;
+  // Anzahl unbekannt (z. B. Plex ohne leafCount): Titel einmal im Hintergrund nachladen (#3)
+  if(!st.readonly) for(const it of arr) if(it.files==null&&!it._tracks&&!it._probed){ it._probed=true; loadChap(it); }
   arr.forEach((it,i)=>{
-    const li=el('li'); const n=el('div','n'), nch=chapCount(it), ntr=it._tracks?it._tracks.length:it.files, multi=!(ntr<=1);
+    const li=el('li'); const n=el('div','n'), nch=chapCount(it), ntr=nTracks(it), multi=maybeMulti(it);
     const sm=el('small',null,[it.duration?dur(it.duration):'', ntr!=null?T(it._tracks?'{n} Titel':'{n} Dateien',{n:ntr}):''].filter(Boolean).join(' · '));
     if(nch) sm.append(' · ', el('span','chaps',T('{n} Kapitel',{n:nch})));
     n.append(el('div',null,it.title), sm);
@@ -1178,13 +1180,15 @@ function renderSelList(){
   });
 }
 // Eigene Kapitel einer Folge: it.joins[k] = Titel k kommt ins Kapitel davor (Reihenfolge wie /api/tracks)
+const nTracks=it=>it._tracks?it._tracks.length:it.files;
+const maybeMulti=it=>{ const n=nTracks(it); return n==null||n>1; };  // null <= 1 wäre in JS wahr
 const chapCount=it=>it.joins&&it.joins.some((j,k)=>k&&j)?it.joins.filter((j,k)=>!k||!j).length:0;
 async function loadChap(it, quiet){
   try{ const d=await loadTracks(it); it._tracks=d.tracks; it._err=null; if(!it.joins||it.joins.length!==d.tracks.length) it.joins=d.tracks.map(()=>false); }
   catch(e){ it._tracks=null; it._err=e.message; if(quiet) msg(e.message); }  // nicht merken: beim nächsten Aufklappen erneut versuchen
   if(!quiet) renderSelList();
 }
-$('#openAll').onclick=async()=>{ const arr=[...st.sel.values()].filter(it=>!(it.files<=1)); arr.forEach(it=>it._open=true); renderSelList();
+$('#openAll').onclick=async()=>{ const arr=[...st.sel.values()].filter(maybeMulti); arr.forEach(it=>it._open=true); renderSelList();
   for(const [k,it] of arr.entries()) if(!it._tracks){ $('#openAll').textContent=T('Folge {i} von {n} wird geladen …',{i:k+1,n:arr.length}); await loadChap(it); }
   $('#openAll').textContent=T('Alle aufklappen'); };
 $('#closeAll').onclick=()=>{ for(const it of st.sel.values()) it._open=false; renderSelList(); };
@@ -1271,7 +1275,7 @@ async function send(){
   const mode=$('#mode').value, custom=mode==='custom';
   const subfolder=custom?$('#folder').value.trim():mode.startsWith('r:')?mode.slice(2):null;
   if(custom&&!subfolder) return sendErr(T('Bitte Unterordner angeben.'), $('#folder'));
-  let items=[...st.sel.values()].map(it=>({id:it.id,title:it.title,files:chapCount(it)||it.files,source:it.source||'abs',lib:it.lib,kind:it.kind||'album',artist:(it.series||it.author||it.artist||'').slice(0,200),joins:chapCount(it)?it.joins:null}));
+  let items=[...st.sel.values()].map(it=>({id:it.id,title:it.title,files:chapCount(it)||(it.files!=null?it.files:nTracks(it)),source:it.source||'abs',lib:it.lib,kind:it.kind||'album',artist:(it.series||it.author||it.artist||'').slice(0,200),joins:chapCount(it)?it.joins:null}));
   if(comp) items=[{id:'custom',title:$('#mixName').value.trim(),files:st.mix.length,source:'mix',kind:'tracks',
     tracks:st.mix.map(({source,lib,id,track,title,join},i)=>({source,lib,id,track,title:title.slice(0,500),join:!!(i&&join)}))}];
   const bundle=items.length>=2&&$('#bundle').checked?$('#bundleName').value.trim():null;

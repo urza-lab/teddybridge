@@ -21,9 +21,11 @@ COMPOSITE = re.compile(r"^/playlists/([0-9]+)/composite/([0-9]+)$")
 COVER_ID = re.compile(r"^([mp])-([0-9]{1,19})-([0-9]{1,19})$")
 ARTIST, ALBUM, TRACK = 8, 9, 10
 BATCH = 500
-# Sortierung der Oberfläche -> Plex
-SORT = {"addedAt:1": "addedAt:desc", "media.metadata.title:0": "titleSort:asc",
+# Sortierung der Oberfläche -> Plex. Bei type=9 (Alben) in einer Musikbibliothek mit Typ davor: ohne „album.“
+# bezieht Plex ein Feld wie addedAt oder titleSort sonst auf den Künstler (#12)
+SORT = {"addedAt:1": "album.addedAt:desc", "media.metadata.title:0": "album.titleSort:asc",
         "media.metadata.authorName:0": "artist.titleSort:asc,album.titleSort:asc"}
+UNPREFIXED = re.compile(r"\balbum\.")
 
 
 def num(v):
@@ -86,8 +88,13 @@ class Plex:
 
     def _get(self, path, what, start=None, size=None, **params):
         head = {} if start is None else {"X-Plex-Container-Start": str(start), "X-Plex-Container-Size": str(size)}
+        params = {k: v for k, v in params.items() if v is not None}
         try:
-            r = self.c.get(path, params={k: v for k, v in params.items() if v is not None}, headers=head)
+            r = self.c.get(path, params=params, headers=head)
+            if r.status_code == 400 and UNPREFIXED.search(params.get("sort") or ""):
+                # ältere Plex-Versionen ohne „album.“-Felder: wie früher ohne Präfix fragen
+                log.info("Plex: Sortierung %s abgelehnt, ohne album.-Präfix", params["sort"])
+                r = self.c.get(path, params={**params, "sort": UNPREFIXED.sub("", params["sort"])}, headers=head)
         except httpx.HTTPError as e:
             raise ApiError(t("Plex {what}: Verbindungsfehler ({name})", what=t(what), name=type(e).__name__)) from None
         if r.status_code in (401, 403):
@@ -118,7 +125,7 @@ class Plex:
 
     def albums(self, lib, sort, start, size):
         """-> (Alben, Gesamtzahl)"""
-        d = self._get(f"/library/sections/{key(lib)}/all", "Alben", start, size, type=ALBUM, sort=SORT.get(sort, "titleSort:asc"))
+        d = self._get(f"/library/sections/{key(lib)}/all", "Alben", start, size, type=ALBUM, sort=SORT.get(sort, SORT["media.metadata.title:0"]))
         return d.get("Metadata") or [], num(d.get("totalSize") or d.get("size"))
 
     def artists(self, lib):
@@ -126,7 +133,7 @@ class Plex:
 
     def artist_albums(self, lib, artist):
         return self._all(f"/library/sections/{key(lib)}/all", "Alben", **{"type": ALBUM, "artist.id": key(artist),
-                                                                         "sort": "year:asc,titleSort:asc"})
+                                                                         "sort": "album.year:asc,album.titleSort:asc"})
 
     def search(self, lib, q, limit=100, songs=50):
         """-> (Alben nach Titel oder Künstler, Titel)"""
