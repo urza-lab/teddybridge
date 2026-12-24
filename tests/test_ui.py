@@ -47,13 +47,37 @@ def main():
             pg.wait_for_selector(".tile")
             if pg.locator("#srcTabs button[data-src=plex]").is_visible():
                 pg.click("#srcTabs button[data-src=plex]")
-            pg.locator(".tile", has_text="Lieblingslieder").first.click()
+            tile = pg.locator(".tile", has_text="Lieblingslieder").first
+            tile.locator(".cnt", has_text="3 Titel").wait_for(timeout=10000)
+            check("3 Titel ▸" in tile.inner_text(), "Kachel: unbekannte Titelzahl nachgeladen (#3)")
+            tile.click()
+            check("3 Titel" in pg.inner_text("#selDur"), "Auswahlleiste zeigt die Titelzahl")
             pg.click("#next")
             li = pg.locator("#selList li").first
             li.get_by_text("3 Titel").wait_for(timeout=10000)
             check(not li.locator("button.chev").is_disabled(), "aufklappbar")
             check(li.locator("button.icon").count() == 1, "Kette (ein Kapitel) angeboten")
             check("3 Titel" in li.inner_text(), "Titel nachgeladen und gezählt")
+            check(pg.inner_text("#selSum") == "1 Folge · 3 Titel", f"Zusammenfassung {pg.inner_text('#selSum')!r}")
+            check("Einzelne Titel bearbeiten" in pg.inner_text("#editTracks"), "Knopf heisst „Einzelne Titel bearbeiten …“")
+
+            print("Ein Kapitel pro Folge mit Rückgängig (#3)")
+            pg.click("#sendSheet .x")
+            pg.locator(".tile", has_text="Altes Album").first.click()
+            pg.click("#next")
+            pg.evaluate("()=>{ document.querySelector('#bundle').checked=true; renderSelList(); }")
+            pg.locator("#selSum", has_text="5 Kapitel").wait_for(timeout=10000)
+            check(pg.inner_text("#selSum") == "2 Folgen · 5 Titel · 5 Kapitel", f"Zusammenfassung {pg.inner_text('#selSum')!r}")
+            pg.click("#oneEach")
+            pg.locator("#selSum", has_text="2 Kapitel").wait_for(timeout=10000)
+            pressed = pg.locator("#selList button.icon[aria-pressed]").evaluate_all("bs=>bs.map(b=>b.getAttribute('aria-pressed'))")
+            check(pressed == ["true", "true"], f"jede Folge ein Kapitel, auch zugeklappt {pressed}")
+            pg.click("#oneEach")
+            check("2 Kapitel" in pg.inner_text("#selSum"), "zweimal tippen trennt nicht wieder auf")
+            pg.click("#undoChap")
+            pg.locator("#selSum", has_text="5 Kapitel").wait_for(timeout=5000)
+            check(pg.locator("#undoChap").is_hidden(), "Rückgängig stellt die Kapitel wieder her")
+            pg.evaluate("()=>{ document.querySelector('#bundle').checked=false; }")
 
             print("Übertragene TAF wieder bearbeiten (#3/#17)")
             import httpx
@@ -64,17 +88,78 @@ def main():
             pg.unroute("**/api/plex/libraries/*/items*")
             pg.reload()
             pg.wait_for_selector(".tile")
+            print("Gespeicherte Zusammenstellungen: sofort offen, Abschnitte einzeln, Pfad in TeddyCloud (#17)")
+            held, failed = [], []
+            pg.route("**/api/compilations", lambda r: held.append(r))
+
+            def rec_fail(route):
+                if not failed:
+                    failed.append(1)
+                    return route.fulfill(status=500, content_type="application/json", body=json.dumps({"error": "Testfehler"}))
+                route.continue_()
+            pg.route("**/api/recipes", rec_fail)
             pg.click("#menuBtn")
             pg.click("#savedBtn")
+            pg.locator("#savedSheet[open]").wait_for(timeout=2000)
+            check("Lädt" in pg.inner_text("#savedList"), "Dialog offen, bevor die Liste da ist")
+            pg.locator("#recList", has_text="Testfehler").wait_for(timeout=5000)
+            pg.locator("#recList").get_by_role("button", name="Erneut versuchen").click()
             rec = pg.locator("#recList li", has_text="Lieblingslieder")
             rec.wait_for(timeout=10000)
+            check("Lädt" in pg.inner_text("#savedList"), "andere Liste lädt noch, Übertragene TAFs schon da")
+            held[0].continue_()
+            pg.unroute("**/api/compilations")
+            pg.unroute("**/api/recipes")
+            pg.locator("#savedList li:not(.loading)").first.wait_for(timeout=5000)
             check("in TC" in rec.inner_text(), "unter „Übertragene TAFs“ mit ✓ in TC")
+            path = rec.locator(".tpath code").first.inner_text()
+            check(path.endswith(".taf") and "Lieblingslieder" in path, f"aktueller Pfad in TeddyCloud: {path}")
             if os.environ.get("TB_SHOT"):  # Bildschirmfoto zum Anschauen
                 pg.screenshot(path=os.environ["TB_SHOT"])
             rec.get_by_role("button", name="Bearbeiten").click()
             pg.locator("#mixSheet[open]").wait_for(timeout=10000)
             check(pg.locator("#compList li").count() == 3 and pg.input_value("#mixName") == "Lieblingslieder",
                   "im Compilation Builder geöffnet: 3 Titel, Name übernommen")
+
+            print("„+ Weitere hinzufügen“ als eigener Schritt (#8)")
+            pg.click("#compAdd")
+            pg.locator("#addBar").wait_for(timeout=5000)
+            check(pg.locator("#selBar").is_hidden() and pg.locator("#mixBar").is_hidden(), "nur eine Leiste")
+            check("bisher 3 Titel" in pg.inner_text("#addTo") and pg.is_disabled("#addSel"), f"Stand: {pg.inner_text('#addTo')}")
+            pg.locator(".tile", has_text="Altes Album").first.click()
+            check(pg.locator("#next").is_hidden() and "1 ausgewählt" in pg.inner_text("#addInfo"), "Auswahl ohne „Weiter“")
+            pg.click("#addSel")
+            pg.locator("#addTo", has_text="bisher 5 Titel").wait_for(timeout=10000)
+            check(pg.locator("#addBar").is_visible() and pg.is_disabled("#addSel"), "hinzugefügt, weiter auswählen möglich")
+            pg.click("#addBack")
+            pg.locator("#mixSheet[open]").wait_for(timeout=5000)
+            check(pg.locator("#compList li").count() == 5 and pg.locator("#addBar").is_hidden(), "zurück im Builder mit 5 Titeln")
+            pg.click("#mixSheet .x")
+            check(pg.locator("#mixBar").is_visible(), "danach wieder die normale Leiste")
+
+            print("Warteschlange: Nummern und rotes × (#14)")
+            fake = [{"id": 91, "title": "Folge 01-10", "state": "downloading", "n": 1, "m": 3, "mark": "q1"},
+                    {"id": 92, "title": "Folge 11-20", "state": "waiting", "mark": "q2"},
+                    {"id": 93, "title": "Folge 21-30", "state": "waiting", "mark": "q3"},
+                    {"id": 94, "title": "Fertig", "state": "done", "mark": "q4"}]
+            pg.route("**/api/jobs", lambda r: r.fulfill(content_type="application/json", body=json.dumps(fake))
+                     if r.request.method == "GET" else r.continue_())
+            pg.evaluate("()=>poll()")
+            pg.locator("#qBtn").click()
+            pg.locator("#jobs .qno").nth(2).wait_for(timeout=5000)
+            nos = pg.locator("#jobs .qno").all_inner_texts()
+            labels = pg.locator("#jobs .qx").evaluate_all("bs=>bs.map(b=>b.getAttribute('aria-label'))")
+            check(nos == ["1", "2", "3"], f"laufend und wartend nummeriert, erledigte nicht {nos}")
+            check(labels == ["Nach dem aktuellen Schritt anhalten: Folge 01-10", "Wartenden Auftrag abbrechen: Folge 11-20",
+                             "Wartenden Auftrag abbrechen: Folge 21-30"], f"× je Zeile {labels}")
+            check(pg.locator("#jobs button", has_text="Anhalten").count() == 0, "kein eigener Anhalten-Knopf mehr")
+            pg.locator("#jobs .qx").first.click()
+            check(pg.locator("#jobs .qx").first.inner_text() == "Wirklich anhalten?", "Anhalten mit zweitem Tippen")
+            fake[0]["stopping"] = True
+            pg.evaluate("()=>poll()")
+            pg.locator("#jobs .qx", has_text="hält an").wait_for(timeout=5000)
+            check(pg.locator("#jobs .qx").first.is_disabled(), "„hält an …“, bis es sicher anhält")
+            pg.unroute("**/api/jobs")
             check(not errors, f"keine Skriptfehler {errors}")
             b.close()
     finally:

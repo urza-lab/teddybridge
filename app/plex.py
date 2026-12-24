@@ -6,6 +6,7 @@ Ein m4b-Hörbuch liegt in Plex als Album mit einem Titel; dessen Kapitel liefert
 import logging
 import re
 import time
+import unicodedata
 
 import httpx
 
@@ -26,6 +27,35 @@ BATCH = 500
 SORT = {"addedAt:1": "album.addedAt:desc", "media.metadata.title:0": "album.titleSort:asc",
         "media.metadata.authorName:0": "artist.titleSort:asc,album.titleSort:asc"}
 UNPREFIXED = re.compile(r"\balbum\.")
+# Manche Plex-Server nehmen die Sortierung an und liefern trotzdem immer dieselbe Reihenfolge (#12). Die erste Seite wird
+# deshalb geprüft; je Bibliothek und Sortierung gilt dann eine Art für alle Seiten: "album", "plain" (ohne Präfix) oder
+# "local" (alle Alben holen und hier sortieren, damit die Reihenfolge über Seiten hinweg stimmt)
+MODES = {}   # (Server, Bibliothek, Sortierung) -> (Zeit, Art)
+LOCAL = {}   # (Server, Bibliothek, Sortierung) -> (Zeit, sortierte Alben)
+MODE_TTL, LOCAL_TTL = 3600, 120
+
+
+def fold(s):
+    s = unicodedata.normalize("NFKD", str(s or ""))
+    return "".join(c for c in s if not unicodedata.combining(c)).casefold()
+
+
+def _title(a):
+    return fold(a.get("titleSort") or a.get("title"))
+
+
+# Sortierung -> (Schlüssel eines Albums, absteigend)
+ORDER = {"addedAt:1": (lambda a: num(a.get("addedAt")), True),
+         "media.metadata.title:0": (_title, False),
+         "media.metadata.authorName:0": (lambda a: (fold(a.get("parentTitleSort") or a.get("parentTitle")), _title(a)), False)}
+
+
+def in_order(items, sort):
+    """Stimmt die Reihenfolge ungefähr? Plex sortiert Titel etwas anders (Artikel, Sonderzeichen), daher ein paar Ausreisser erlaubt."""
+    k, desc = ORDER[sort]
+    v = [k(a) for a in items]
+    bad = sum(1 for x, y in zip(v, v[1:]) if (x < y if desc else x > y))
+    return len(v) < 3 or bad <= max(1, (len(v) - 1) // 10)
 
 
 def num(v):
@@ -89,12 +119,14 @@ class Plex:
     def _get(self, path, what, start=None, size=None, **params):
         head = {} if start is None else {"X-Plex-Container-Start": str(start), "X-Plex-Container-Size": str(size)}
         params = {k: v for k, v in params.items() if v is not None}
+        self.fell_back = False
         try:
             r = self.c.get(path, params=params, headers=head)
             if r.status_code == 400 and UNPREFIXED.search(params.get("sort") or ""):
                 # ältere Plex-Versionen ohne „album.“-Felder: wie früher ohne Präfix fragen
                 log.info("Plex: Sortierung %s abgelehnt, ohne album.-Präfix", params["sort"])
                 r = self.c.get(path, params={**params, "sort": UNPREFIXED.sub("", params["sort"])}, headers=head)
+                self.fell_back = True
         except httpx.HTTPError as e:
             raise ApiError(t("Plex {what}: Verbindungsfehler ({name})", what=t(what), name=type(e).__name__)) from None
         if r.status_code in (401, 403):
@@ -125,8 +157,53 @@ class Plex:
 
     def albums(self, lib, sort, start, size):
         """-> (Alben, Gesamtzahl)"""
-        d = self._get(f"/library/sections/{key(lib)}/all", "Alben", start, size, type=ALBUM, sort=SORT.get(sort, SORT["media.metadata.title:0"]))
+        sort = sort if sort in SORT else "media.metadata.title:0"
+        path, ck = f"/library/sections/{key(lib)}/all", (str(self.c.base_url), str(lib), sort)
+        mode, first = MODES.get(ck, (0, None)), None
+        mode = mode[1] if time.time() - mode[0] < MODE_TTL else None
+        tried = []
+        if mode is None:
+            fell = False
+            for mode in ("album", "plain"):
+                if fell:
+                    continue  # schon ohne Präfix gefragt (HTTP 400)
+                first = self._page(path, mode, sort, 0, max(size, 24))
+                fell = self.fell_back
+                tried.append("plain" if fell else mode)
+                if in_order(first[0], sort):
+                    mode = "plain" if fell else mode
+                    break
+            else:
+                mode = "local"
+            MODES[ck] = (time.time(), mode)
+            first = first if mode != "local" else None
+        if mode == "local":
+            got, total = self._local(path, ck, sort)
+            al = got[start:start + size]
+        elif first is not None and start == 0:
+            al, total = first[0][:size], first[1]
+        else:
+            al, total = self._page(path, mode, sort, start, size)
+        # vorläufiges Protokoll zu #12: keine Adressen, kein Token
+        log.info("Plex-Alben: Sortierung %s, ab %d, Art %s%s, erste IDs %s", sort, start, mode,
+                 f" (geprüft: {', '.join(tried)})" if tried else "", ",".join(str(a.get("ratingKey")) for a in al[:5]))
+        return al, total
+
+    def _page(self, path, mode, sort, start, size):
+        so = SORT[sort] if mode == "album" else UNPREFIXED.sub("", SORT[sort])
+        d = self._get(path, "Alben", start, size, type=ALBUM, sort=so)
         return d.get("Metadata") or [], num(d.get("totalSize") or d.get("size"))
+
+    def _local(self, path, ck, sort):
+        hit = LOCAL.get(ck)
+        if hit and time.time() - hit[0] < LOCAL_TTL:
+            return hit[1], len(hit[1])
+        k, desc = ORDER[sort]
+        al = sorted(self._all(path, "Alben", type=ALBUM), key=k, reverse=desc)
+        for old in [c for c, (t0, _) in LOCAL.items() if time.time() - t0 >= LOCAL_TTL]:
+            LOCAL.pop(old, None)
+        LOCAL[ck] = (time.time(), al)
+        return al, len(al)
 
     def artists(self, lib):
         return self._all(f"/library/sections/{key(lib)}/all", "Künstler", type=ARTIST, sort="titleSort:asc")

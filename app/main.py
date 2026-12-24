@@ -1374,7 +1374,7 @@ def compilations():
     cs = LIBRARY.compilations()
     idx = _index() if cs else None
     return {"persistent": LIBRARY.persistent,
-            "items": [{**c, "present": bool(idx.paths(tracks_mark(c["tracks"])))} for c in cs]}
+            "items": [{**c, "present": bool(ps), "paths": ps} for c in cs for ps in [idx.paths(tracks_mark(c["tracks"]))]]}
 
 
 @app.post("/api/compilations")
@@ -1412,7 +1412,7 @@ def recipes():
     rs = LIBRARY.recipes()
     idx = _index() if rs else None
     return {"persistent": LIBRARY.persistent,
-            "items": [{**r, "present": bool(idx.paths(r["mark"]))} for r in rs]}
+            "items": [{**r, "present": bool(ps), "paths": ps} for r in rs for ps in [idx.paths(r["mark"])]]}
 
 
 @app.post("/api/jobs/clear")

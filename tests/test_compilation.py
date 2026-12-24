@@ -198,7 +198,9 @@ def main():
             check(any(not r["bundle"] and r["items"][0]["id"] == M4B and r["items"][0]["joins"] == [False, True, False] for r in rs),
                   "Hörbuch mit eigenen Kapiteln gemerkt")
             check("Kapitel verbunden" not in by, "Zusammenstellungen nicht doppelt (stehen schon unter den gespeicherten)")
-            check(all(set(r) == {"mark", "title", "items", "bundle", "settings", "at", "present"} for r in rs)
+            check(all(r["present"] == bool(r["paths"]) and all(x.endswith(".taf") and not x.startswith("/") for x in r["paths"]) for r in rs)
+                  and zwei.get("paths"), "aktueller Pfad in TeddyCloud dabei, relativ zur Bibliothek (#17)")
+            check(all(set(r) == {"mark", "title", "items", "bundle", "settings", "at", "present", "paths"} for r in rs)
                   and not any(k in json.dumps(rs).lower() for k in ("token", "password", "http")), "nur Kennungen, keine Adressen oder Zugangsdaten")
         log.flush()
         check("Traceback" not in open(os.path.join(tmp, "app.log")).read() and src is not None, "keine unerwarteten Ausnahmen")

@@ -45,6 +45,7 @@ header.up{transform:translateY(-100%)}
 @keyframes spin{to{transform:rotate(360deg)}}
 #q{flex:1;min-width:0}
 .sortw{position:relative;flex:none;width:44px;height:40px;border:1px solid var(--line);border-radius:10px;background:var(--card);display:grid;place-items:center;font-size:18px}
+.tpath{display:block;margin-top:2px;overflow-wrap:anywhere}.tpath code{display:block;font-size:12px}.tpath a{font-size:12px}
 .sortw select{position:absolute;inset:0;opacity:0;width:100%;height:100%;cursor:pointer}
 .seg{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;margin:0 -12px;padding:0 12px 8px}
 .seg::-webkit-scrollbar{display:none}
@@ -119,6 +120,7 @@ h3.sub{margin:22px 0 8px;font-size:15px;color:var(--mut)}
 #bar{position:fixed;left:0;right:0;bottom:0;z-index:15;padding:8px 12px calc(8px + var(--safe-b));pointer-events:none}
 #bar>div{pointer-events:auto;max-width:640px;margin:0 auto;display:flex;align-items:center;gap:10px;background:var(--card);border:1px solid var(--line);border-radius:16px;padding:8px 8px 8px 12px;box-shadow:0 8px 28px rgba(0,0,0,.18)}
 #bar>div+div{margin-top:8px}
+#addBar{flex-wrap:wrap}#addBar .info{flex-basis:100%}#addBar button{flex:1}
 #bar .info{flex:1;min-width:0;line-height:1.25}
 #bar .info b{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #bar .info small{color:var(--mut)}
@@ -202,7 +204,7 @@ ol.list li button{min-width:36px;min-height:36px;padding:0}
 .moving .drag{cursor:grabbing;color:var(--acc)}
 #compSum{font-weight:600;margin:0 0 8px}
 #compAdd{width:100%;margin-bottom:6px}
-#editTracks{width:100%;margin:0 0 16px}
+#editTracks{width:100%;margin:0 0 16px;flex-direction:column;gap:2px;height:auto;min-height:44px;padding:6px 12px}#editTracks small{display:block;font-size:12px;font-weight:400;opacity:.75}
 .opts{list-style:none;margin:0;padding:0}
 .opts li button{width:100%;text-align:left;border:0;border-radius:10px;padding:12px;display:flex;align-items:center;gap:10px;background:none}
 .opts li button.on{background:var(--sel);font-weight:600}
@@ -217,9 +219,11 @@ ol.list li button{min-width:36px;min-height:36px;padding:0}
 /* Warteschlange */
 .job{padding:10px 0;border-bottom:1px solid var(--line);font-size:14px}
 .job:last-child{border-bottom:0}
-#waitList .job{display:flex;align-items:flex-start;gap:4px}
-#waitList .job .n{flex:1;min-width:0}
-#waitList .job>button{flex:none;min-width:40px;min-height:40px;padding:0}
+.job.qrow{display:flex;align-items:flex-start;gap:6px}
+.job.qrow .n{flex:1;min-width:0}
+.job.qrow>button{flex:none;min-width:40px;min-height:40px;padding:0}
+.job .qno{flex:none;min-width:22px;padding-top:2px;font-weight:600;color:var(--mut);text-align:right;font-variant-numeric:tabular-nums}
+.job>button.qx{color:var(--err);padding:0 8px}
 .job.cancelled{opacity:.6}
 .job .t{font-weight:600}
 .job .st{color:var(--mut);font-size:13px;word-break:break-word}
@@ -314,6 +318,11 @@ button.danger,.link.danger{color:var(--err);border-color:var(--err)}
     <button id="mixSel" hidden>+ Auswahl</button>
     <button id="mixOpen">Öffnen</button>
   </div>
+  <div id="addBar" hidden role="region" aria-label="Zur Zusammenstellung hinzufügen">
+    <div class="info"><b id="addTo"></b><small id="addInfo"></small></div>
+    <button id="addBack">Zurück zur Zusammenstellung</button>
+    <button id="addSel" class="primary">Zur Zusammenstellung hinzufügen</button>
+  </div>
   <div id="selBar" hidden>
     <button id="none" class="icon" aria-label="Auswahl leeren" title="Auswahl leeren">✕</button>
     <div class="info"><b id="selN"></b><small id="selDur"></small></div>
@@ -356,9 +365,10 @@ button.danger,.link.danger{color:var(--err);border-color:var(--err)}
   <div class="grab"></div>
   <div class="sh"><h3 id="sendTitle">Nach TeddyCloud</h3><button class="icon x" aria-label="Schliessen">✕</button></div>
   <div class="sb">
-    <div class="selhead" id="selHead" hidden><button id="openAll" class="link">Alle aufklappen</button><button id="closeAll" class="link">Alle zuklappen</button></div>
+    <p class="hint" id="selSum" hidden></p>
+    <div class="selhead" id="selHead" hidden><button id="openAll" class="link">Alle aufklappen</button><button id="closeAll" class="link">Alle zuklappen</button><button id="oneEach" class="link" title="Jede Folge wird genau ein Kapitel">Ein Kapitel pro Folge</button><button id="undoChap" class="link" hidden>Rückgängig</button></div>
     <ol class="list" id="selList"></ol>
-    <button id="editTracks">♫ Compilation Builder öffnen</button>
+    <button id="editTracks">♫ Einzelne Titel bearbeiten …<small>Titel hinzufügen, entfernen oder neu ordnen, auch über Alben und Quellen hinweg</small></button>
     <div class="field"><label for="mode">Ablage</label>
       <select id="mode"><option value="auto">Automatisch</option><option value="custom">Eigener Unterordner</option></select>
       <p class="hint" id="autoHint"></p>
@@ -498,6 +508,12 @@ const $ = s => document.querySelector(s);
 const LANG = document.documentElement.lang==='en' ? 'en' : 'de';
 const LANG_FIXED = document.documentElement.dataset.langFixed==='1';
 const EN = {
+  'Wartenden Auftrag abbrechen':'Cancel queued transfer', 'Nach dem aktuellen Schritt anhalten':'Stop after the current step',
+  'Zurück zur Zusammenstellung':'Back to compilation', 'Zu „{t}“ hinzufügen':'Adding to “{t}”', 'Zur Zusammenstellung hinzufügen':'Add to compilation',
+  'bisher {n} Titel':'{n} tracks so far', 'Alben, Folgen oder einzelne Titel auswählen':'Select albums, episodes or single tracks',
+  'nicht in TC':'not in TC', 'Alle {n} Pfade zeigen':'Show all {n} paths', '1 Folge':'1 episode', 'Ein Kapitel pro Folge':'One chapter per episode',
+  'Jede Folge wird genau ein Kapitel':'Every episode becomes exactly one chapter', 'Rückgängig':'Undo',
+  '♫ Einzelne Titel bearbeiten …':'♫ Edit individual tracks…', 'Titel hinzufügen, entfernen oder neu ordnen, auch über Alben und Quellen hinweg':'Add, remove or reorder tracks across albums and sources',
   "Eigenes Modell":"Custom model", "Ein Modell mit Serie, Folge und Bild für diesen Inhalt in TeddyCloud anlegen oder verwenden.":"Create or use a model with series, episode and picture for this content in TeddyCloud.", "Serie":"Series", "Folge":"Episode", "Modell-ID":"Model ID", "Vorhandenes verwenden (Serie, Folge und Bild bleiben)":"Use the existing one (series, episode and picture stay)", "Bild":"Picture", "kein Bild":"no picture", "Wählen …":"Choose …", "Bild entfernen":"Remove picture", "Diese TAF dem Modell zuordnen":"Link this TAF to the model", "TeddyCloud erkennt die TAF dann als Inhalt dieses Modells, auch auf anderen Figuren.":"TeddyCloud then recognizes the TAF as content of this model, also on other figures.", "Bild wählen":"Choose picture", "Modell „{id}“ gibt es schon: {name}":"Model “{id}” already exists: {name}", "Neues Modell mit der ID „{id}“":"New model with the ID “{id}”", "Diese TeddyCloud kann noch keine eigenen Modelle anlegen.":"This TeddyCloud cannot create custom models yet.", "Modell-ID: nur Kleinbuchstaben, Ziffern, - und _":"Model ID: only lowercase letters, digits, - and _", "Modell: Serie fehlt":"Model: series missing", "Lädt …":"Loading …", "Keine Bilder in diesem Ordner.":"No pictures in this folder.", "Übergeordneter Ordner":"Parent folder", "TeddyCloud öffnen":"Open TeddyCloud", "Markierung aufheben":"Remove mark", "als vorhanden markieren":"mark as present", "Gleiche Dateien wie in: {t}":"Same files as in: {t}", "Für Inhalte, die schon in TeddyCloud sind, aber nicht von teddybridge stammen":"For content that is already in TeddyCloud but did not come from teddybridge", "von Hand als vorhanden markiert":"marked as present by hand", "gleiche Dateien wie in: {t}":"same files as in: {t}", "Cover":"Cover", "Cover (wird nach custom_img hochgeladen)":"Cover (uploaded to custom_img)", "Alle aufklappen":"Expand all", "Alle zuklappen":"Collapse all", "Entwurf verwerfen":"Discard draft", "Entwurf verwerfen (gespeicherte Zusammenstellungen bleiben)":"Discard draft (saved compilations stay)", "{n} Titel ▸":"{n} tracks ▸", "Titel und Kapitel: {t}":"Tracks and chapters: {t}", "Entwurf verworfen. Gespeicherte Zusammenstellungen bleiben.":"Draft discarded. Saved compilations stay.", "Erneut versuchen":"Retry", "Verwerfen?":"Discard?", "Alles abbrechen":"Cancel all", "hält an …":"stopping …", "Anhalten":"Stop", "Hält vor dem nächsten Schritt an. Ein laufendes Umwandeln in TeddyCloud wird noch fertig.":"Stops before the next step. An encode already running in TeddyCloud still finishes.", "Wirklich anhalten?":"Really stop?", "Laufenden anhalten und {n} wartende abbrechen?":"Stop the running job and cancel {n} waiting?", "Vorhandenes verwenden":"Use the existing one", "Gespeicherte Werte des vorhandenen Modells, sie bleiben unverändert:":"Saved values of the existing model; they stay unchanged:", "Optional: Serie, Folge und Bild für TeddyCloud, auch ohne Figur – z. B. zum Vorbereiten.":"Optional: series, episode and picture for TeddyCloud, also without a figure, e.g. to prepare one.", "Modell …":"Model …", "Modell entfernen":"Remove model", "Modell „{id}“ verwenden":"Use model “{id}”", "Modell „{id}“ anlegen":"Create model “{id}”", "TAF verknüpft":"TAF linked", "keine TAF verknüpft":"no TAF linked", "auch für „{n}“":"also for “{n}”", "„{n}“ behält ihr Modell":"“{n}” keeps its model", "keine Figur":"no figure", "Folge {i} von {n} wird geladen …":"Loading episode {i} of {n} …", "Laden fehlgeschlagen: {e}. Deine Auswahl bleibt, bitte nochmals versuchen.":"Loading failed: {e}. Your selection is kept, please try again.", "Ausgeblendete verbergen":"Hide hidden figures", "{n} ausgeblendete Figuren zeigen":"Show {n} hidden figures", "Titel Z–A":"Title Z–A", "Zuletzt geändert":"Recently modified", "Bereich":"Range", "Bereich: nach der zuletzt gewählten Folge die letzte antippen":"Range: after the last selected episode, tap the final one", "Letzte Folge antippen":"Tap the last episode", "Letztes Kettenglied antippen":"Tap the last link", "Kapitel dieser Folge":"Chapters of this episode", "Ein Kapitel für diese Folge":"One chapter for this episode", "Jeder Titel ein Kapitel":"Every track a chapter", "Keine Titel gefunden.":"No tracks found.", "Auch das Modell der Figur ändern":"Also change the figure's model", "Die Figur zeigt dann Name und Bild dieses Modells. Ohne Haken bleibt sie erkennbar, und das Modell erscheint in TeddyCloud als Inhalt.":"The figure then shows this model's name and picture. Without the tick it stays recognizable, and TeddyCloud shows the model as its content.", "Modell: TAF zuordnen oder Modell der Figur ändern, sonst wird es nicht verwendet":"Model: link the TAF or change the figure's model, otherwise it is not used", "Modell „{m}“":"model “{m}”",
     'Sprache':'Language', 'Dateien':'Files', 'Bibliothek':'Library', 'Alle':'All', 'Serien':'Series', 'Sammlungen':'Collections',
   'Sortierung':'Sort order', 'Zuletzt hinzugefügt':'Recently added', 'Titel A–Z':'Title A–Z', 'Autor A–Z':'Author A–Z',
@@ -796,8 +812,37 @@ async function openColl(id){
 const itemKey = it => { const s=it.source||st.src; return s==='fs'?'fs:'+markOf(it):`${s}:${it.kind==='playlist'?'pl':''}:${it.id}`; };
 const markOf = it => it.mark||it.id.slice(0,8);
 const selectable = it => !(it.source==='fs'&&!it.item);
+// Titelzahl unbekannt (z. B. Plex ohne leafCount): für sichtbare Kacheln nachladen, je höchstens 2 gleichzeitig,
+// und überall weiterverwenden: Kachel, Übertragen-Dialog, 99-Kapitel-Prüfung (#3)
+const countQ=[]; let countBusy=0;
+const countObs='IntersectionObserver' in window?new IntersectionObserver(es=>{
+  for(const e of es) if(e.isIntersecting){ countObs.unobserve(e.target); const it=e.target._it;
+    if(it&&nTracks(it)==null&&!it._probed){ it._probed=true; countQ.push(it); } }
+  countNext();
+},{rootMargin:'200px'}):null;
+function countNext(){
+  while(countBusy<2&&countQ.length){
+    const it=countQ.shift(); countBusy++;
+    loadTracks({...it, source:it.source||st.src, lib:it.lib??st.lib})
+      .then(d=>{ if(it._tracks) return; it._tracks=d.tracks; if(!it.joins||it.joins.length!==d.tracks.length) it.joins=d.tracks.map(()=>false); showCount(it); })
+      .catch(()=>{ it._probed=false; })
+      .finally(()=>{ countBusy--; countNext(); });
+  }
+}
+function countText(it){ const n=nTracks(it); return [it.duration?dur(it.duration):'', n!=null?T(it._tracks?'{n} Titel':'{n} Dateien',{n}):''].filter(Boolean).join(' · '); }
+function warnBadge(t, it){
+  const n=nTracks(it); t.querySelector('.badge.warn')?.remove();
+  if(n>st.max){ const bd=el('span','badge warn',T('{n} Dateien',{n})); bd.title=T('{n} Dateien · max. {max} Kapitel pro TAF · zusammenfügen oder aufteilen',{n,max:st.max}); t.append(bd); }
+}
+function showCount(it){
+  const t=document.querySelector(`.tile[data-id="${CSS.escape(it.id)}"]`); if(!t) return;
+  const n=nTracks(it); t.dataset.files=n??'';
+  const c=t.querySelector('.cnt'); if(c) c.textContent=countText(it);
+  const b=t.querySelector('.tr.songs'); if(b) b.textContent=n>1?T('{n} Titel ▸',{n}):T('Titel ▸');
+  warnBadge(t, it);
+}
 function render(){
-  const g=$('#grid'); g.replaceChildren(); $('#songs').hidden=true;
+  const g=$('#grid'); g.replaceChildren(); $('#songs').hidden=true; countObs&&countObs.disconnect();
   const onlyNew=$('#onlyNew').checked;
   let shown=0;
   for(const it of st.items){
@@ -813,17 +858,18 @@ function render(){
     if(it.seq) m.append(el('div','ep',T('Folge {n}',{n:/^\d+$/.test(it.seq)?String(parseInt(it.seq,10)):it.seq})));
     m.append(el('div','t',it.title));
     const sub=[it.series&&!it.seq?it.series:null,it.author].filter(Boolean).join(' · '); if(sub) m.append(el('div','s',sub));
-    m.append(el('div','s',[it.duration?dur(it.duration):'', it.files!=null?T('{n} Dateien',{n:it.files}):''].filter(Boolean).join(' · ')));
+    m.append(el('div','s cnt',countText(it)));
     if(it.source==='fs'&&it.dirs&&it.id!==st.path){
       const b=el('button','tr',T('Ordner ▸'));
       b.onclick=e=>{e.stopPropagation(); $('#q').value=''; st.q=''; browse(it.id);}; m.append(b);
     }
     if(!st.readonly){
-      const b=el('button','tr',it.files>1?T('{n} Titel ▸',{n:it.files}):T('Titel ▸'));
+      const nt=nTracks(it), b=el('button','tr songs',nt>1?T('{n} Titel ▸',{n:nt}):T('Titel ▸'));
       b.onclick=e=>{e.stopPropagation(); openAlbumSongs(it);}; m.append(b);
     }
     const ck=el('div','check'); ck.setAttribute('aria-hidden','true'); t.append(m, ck);
-    if(it.files>st.max){ const bd=el('span','badge warn',T('{n} Dateien',{n:it.files})); bd.title=T('{n} Dateien · max. {max} Kapitel pro TAF · zusammenfügen oder aufteilen',{n:it.files,max:st.max}); t.append(bd); }
+    warnBadge(t, it);
+    if(nTracks(it)==null&&countObs&&!st.readonly){ t._it=it; countObs.observe(t); }
     t.setAttribute('role','checkbox'); t.tabIndex=0;
     t.onclick=e=>{ if(rangeHit('tiles',it)) return; toggle(it,e.shiftKey); };
     if(!st.readonly) longPress(t,()=>{ if(!st.sel.has(it.id)) toggle(it,false); st.last=it.id; t.classList.add('rstart');
@@ -859,9 +905,10 @@ function markTiles(){
     } else if(tb) tb.remove();
   }
   const comp=!!st.sendComp, n=comp?1:st.sel.size, bundle=!comp&&n>=2&&$('#bundle').checked;
-  $('#selBar').hidden=!st.sel.size||st.readonly; $('#mixSel').hidden=!st.sel.size;
+  $('#selBar').hidden=!st.sel.size||st.readonly; $('#mixSel').hidden=!st.sel.size; addMode();
   $('#selN').textContent=T('{n} ausgewählt',{n:st.sel.size});
-  $('#selDur').textContent=dur([...st.sel.values()].reduce((a,it)=>a+(it.duration||0),0));
+  const sv=[...st.sel.values()], ntr=sv.map(nTracks);
+  $('#selDur').textContent=[dur(sv.reduce((a,it)=>a+(it.duration||0),0)), sv.length&&ntr.every(x=>x!=null)?T('{n} Titel',{n:ntr.reduce((a,x)=>a+x,0)}):''].filter(Boolean).join(' · ');
   $('#bundleWrap').hidden=n<2; $('#editTracks').hidden=comp; $('#bundleName').hidden=!bundle; $('#partsWrap').hidden=bundle;
   $('#send').textContent=bundle?T('Als eine TAF ({n})',{n}):T('Übertragen ({n})',{n});
   showDest();
@@ -944,40 +991,64 @@ async function keepComp(){
   const name=$('#mixName').value.trim(); if(!name||!st.mix.length) return;
   st.compId=(await post('/api/compilations',{id:st.compId||null,name,tracks:st.mix})).id; saveComp();
 }
-async function openSaved(){
+// Sofort öffnen, jeder Abschnitt lädt für sich und kann einzeln erneut versucht werden (#17)
+function openSaved(){
   $('#menuSheet').close();
-  const ol=$('#savedList'); ol.replaceChildren(); ol.hidden=false;
-  try{
-    const d=await api('/api/compilations'); $('#savedWarn').hidden=d.persistent;
-    if(!d.items.length) ol.append(el('li',null,T('Noch keine. Beim Übertragen wird eine Zusammenstellung automatisch gespeichert.')));
-    for(const c of d.items){
-      const li=el('li'), n=el('div','n'), secs=c.tracks.reduce((a,x)=>a+(x.duration||0),0);
-      n.append(el('div',null,c.name), el('small',null,[T('{n} Titel',{n:c.tracks.length}),secs?dur(secs):'',c.present?'✓ '+T('in TC'):''].filter(Boolean).join(' · ')));
-      const o=el('button',null,T('Öffnen')); o.style.padding='0 12px';
-      o.onclick=()=>{
-        if(st.mix.length&&st.compId!==c.id&&!confirm(T('Die aktuelle Zusammenstellung ({n} Titel) ersetzen?',{n:st.mix.length}))) return;
-        st.mix=c.tracks.map(x=>({...x})); st.compId=c.id; $('#mixName').value=c.name; $('#savedSheet').close(); openComp();
-      };
-      const x=el('button',null,'✕'); x.setAttribute('aria-label',T('Löschen')+': '+c.name); x.hidden=!!st.readonly;
-      x.onclick=async()=>{
-        if(!confirm(T('„{name}“ aus der Liste löschen? Die TAF in TeddyCloud bleibt.',{name:c.name}))) return;
-        try{ await api('/api/compilations/'+c.id,{method:'DELETE'}); if(st.compId===c.id){ st.compId=null; saveComp(); } openSaved(); }catch(e){ msg(e.message); }
-      };
-      li.append(n,o,x); ol.append(li);
-    }
-  }catch(e){ ol.hidden=true; msg(e.message); return; }
-  await listRecipes();
   sheet('#savedSheet');
+  listSaved(); listRecipes();
+}
+function secLoading(ol){ ol.replaceChildren(el('li','loading',T('Lädt …'))); ol.hidden=false; }
+function secError(ol, e, again){
+  const li=el('li','err'), n=el('div','n'), b=el('button',null,T('Erneut versuchen'));
+  n.append(el('div',null,e.message)); b.style.padding='0 12px'; b.onclick=again; li.append(n,b); ol.replaceChildren(li);
+}
+// Untertitel: „12 Titel · 48 min · ✓ in TC“ und darunter der aktuelle Pfad in TeddyCloud (#17)
+function savedInfo(parts, paths){
+  const box=el('small');
+  box.append([...parts, paths.length?'✓ '+T('in TC'):T('nicht in TC')].filter(Boolean).join(' · '));
+  if(paths.length){
+    const pl=el('span','tpath'); pl.append(el('code',null,paths[0]));
+    if(paths.length>1){
+      const a=el('a',null,T('Alle {n} Pfade zeigen',{n:paths.length})); a.href='#';
+      a.onclick=e=>{ e.preventDefault(); pl.replaceChildren(...paths.map(x=>el('code',null,x))); };
+      pl.append(' ',a);
+    }
+    box.append(pl);
+  }
+  return box;
+}
+async function listSaved(){
+  const ol=$('#savedList'); secLoading(ol);
+  let d; try{ d=await api('/api/compilations'); }catch(e){ return secError(ol, e, listSaved); }
+  $('#savedWarn').hidden=d.persistent; ol.replaceChildren();
+  if(!d.items.length) ol.append(el('li',null,T('Noch keine. Beim Übertragen wird eine Zusammenstellung automatisch gespeichert.')));
+  for(const c of d.items){
+    const li=el('li'), n=el('div','n'), secs=c.tracks.reduce((a,x)=>a+(x.duration||0),0);
+    n.append(el('div',null,c.name), savedInfo([T('{n} Titel',{n:c.tracks.length}),secs?dur(secs):''], c.paths||[]));
+    const o=el('button',null,T('Öffnen')); o.style.padding='0 12px';
+    o.onclick=()=>{
+      if(st.mix.length&&st.compId!==c.id&&!confirm(T('Die aktuelle Zusammenstellung ({n} Titel) ersetzen?',{n:st.mix.length}))) return;
+      st.mix=c.tracks.map(x=>({...x})); st.compId=c.id; $('#mixName').value=c.name; $('#savedSheet').close(); openComp();
+    };
+    const x=el('button',null,'✕'); x.setAttribute('aria-label',T('Löschen')+': '+c.name); x.hidden=!!st.readonly;
+    x.onclick=async()=>{
+      if(!confirm(T('„{name}“ aus der Liste löschen? Die TAF in TeddyCloud bleibt.',{name:c.name}))) return;
+      try{ await api('/api/compilations/'+c.id,{method:'DELETE'}); if(st.compId===c.id){ st.compId=null; saveComp(); } listSaved(); }catch(e){ msg(e.message); }
+    };
+    li.append(n,o,x); ol.append(li);
+  }
 }
 // Übertragene TAFs mit Rezept (#3/#17): im Compilation Builder wieder öffnen; die TAF selbst bleibt unverändert
 async function listRecipes(){
-  const ol=$('#recList'); ol.replaceChildren(); ol.hidden=$('#recHead').hidden=true;
-  let d; try{ d=await api('/api/recipes'); }catch(e){ return; }  // nur eine Ergänzung: die Liste oben gilt trotzdem
-  if(!d.items.length||st.readonly) return;
-  ol.hidden=$('#recHead').hidden=false;
+  const ol=$('#recList');
+  if(st.readonly){ ol.hidden=$('#recHead').hidden=true; return; }
+  $('#recHead').hidden=false; secLoading(ol);
+  let d; try{ d=await api('/api/recipes'); }catch(e){ return secError(ol, e, listRecipes); }
+  ol.replaceChildren();
+  if(!d.items.length){ ol.hidden=$('#recHead').hidden=true; return; }
   for(const r of d.items.slice(0,100)){
     const li=el('li'), n=el('div','n');
-    n.append(el('div',null,r.title), el('small',null,[r.items.length>1?T('{n} Folgen',{n:r.items.length}):'', new Date(r.at*1000).toLocaleDateString(), r.present?'✓ '+T('in TC'):''].filter(Boolean).join(' · ')));
+    n.append(el('div',null,r.title), savedInfo([r.items.length>1?T('{n} Folgen',{n:r.items.length}):'', new Date(r.at*1000).toLocaleDateString()], r.paths||[]));
     const o=el('button',null,T('Bearbeiten')); o.style.padding='0 12px';
     o.onclick=()=>recipeToMix(r, o);
     li.append(n,o); ol.append(li);
@@ -1032,7 +1103,7 @@ function compSummary(){
 }
 // Ausgewählte Alben/Hörspiele in ihre Titel auflösen und anhängen (in der Reihenfolge der Auswahl)
 async function selToComp(){
-  const btns=[$('#mixSel'),$('#editTracks')], arr=[...st.sel.values()]; if(!arr.length) return false;
+  const btns=[$('#mixSel'),$('#editTracks'),$('#addSel')], arr=[...st.sel.values()]; if(!arr.length) return false;
   const labels=btns.map(b=>b.innerHTML);
   for(const b of btns) b.disabled=true;
   try{
@@ -1054,9 +1125,9 @@ async function selToComp(){
   }catch(e){  // Auswahl und Kapitel bleiben; nochmals tippen = erneut versuchen
     const m=T('Laden fehlgeschlagen: {e}. Deine Auswahl bleibt, bitte nochmals versuchen.',{e:e.message});
     if($('#sendSheet').open) sendErr(m); msg(m); return false; }
-  finally{ btns.forEach((b,i)=>{ b.disabled=false; b.innerHTML=labels[i]; }); }
+  finally{ btns.forEach((b,i)=>{ b.disabled=false; b.innerHTML=labels[i]; }); addMode(); }
 }
-function openComp(){ $('#mixMsg').hidden=true; if(!$('#mixName').value.trim()) autoName($('#mixName'), st.mix); renderMix(); sheet('#mixSheet'); }
+function openComp(){ if(st.adding){ st.adding=false; markTiles(); } $('#mixMsg').hidden=true; if(!$('#mixName').value.trim()) autoName($('#mixName'), st.mix); renderMix(); sheet('#mixSheet'); }
 function moveBtns(arr, i, rerender){
   const up=el('button',null,'↑'), dn=el('button',null,'↓');
   up.setAttribute('aria-label',T('Nach oben')); dn.setAttribute('aria-label',T('Nach unten'));
@@ -1065,8 +1136,18 @@ function moveBtns(arr, i, rerender){
   dn.onclick=()=>{ [arr[i+1],arr[i]]=[arr[i],arr[i+1]]; rerender(arr); };
   return [up,dn];
 }
+// „+ Weitere hinzufügen“ als eigener Schritt (#8): eine ruhige Leiste statt Zusammenstellung + Auswahl, ohne „Weiter“
+function addMode(){
+  const on=!!st.adding&&!st.readonly; $('#addBar').hidden=!on;
+  if(!on) return;
+  $('#selBar').hidden=$('#mixBar').hidden=true;
+  const name=$('#mixName').value.trim();
+  $('#addTo').textContent=(name?T('Zu „{t}“ hinzufügen',{t:name}):T('Zusammenstellung'))+' · '+T('bisher {n} Titel',{n:st.mix.length});
+  $('#addInfo').textContent=st.sel.size?T('{n} ausgewählt',{n:st.sel.size}):T('Alben, Folgen oder einzelne Titel auswählen');
+  if(!$('#addSel').querySelector('.spin')) $('#addSel').disabled=!st.sel.size;
+}
 function renderMix(){
-  $('#mixBar').hidden=!st.mix.length||st.readonly;
+  $('#mixBar').hidden=!st.mix.length||st.readonly; addMode();
   $('#mixInfo').textContent=compSummary();
   $('#compSum').textContent=compSummary()+(st.mix.length>st.max?' · '+T('mehr als {n}',{n:st.max}):'');
   const ol=$('#compList'); ol.replaceChildren(); ol.hidden=!st.mix.length;
@@ -1183,12 +1264,15 @@ function askBig(big){
 function renderSelList(){
   const ol=$('#selList'); ol.replaceChildren();
   if(st.sendComp){
+    $('#selSum').hidden=true;
     const li=el('li'), n=el('div','n'); n.append(el('div',null,$('#mixName').value.trim()), el('small',null,compSummary()));
     const b=el('button',null,T('Bearbeiten')); b.style.padding='0 12px'; b.onclick=()=>{ $('#sendSheet').close(); openComp(); };
     li.append(n,b); ol.append(li); return;
   }
   const bundle=st.sel.size>=2&&$('#bundle').checked, arr=[...st.sel.values()];
   $('#selHead').hidden=st.readonly||arr.filter(maybeMulti).length<2;
+  $('#undoChap').hidden=!(chapUndo&&chapUndo.key===selKey());
+  $('#selSum').hidden=false; $('#selSum').textContent=selSummary(arr, bundle);
   // Anzahl unbekannt (z. B. Plex ohne leafCount): Titel einmal im Hintergrund nachladen (#3)
   if(!st.readonly) for(const it of arr) if(it.files==null&&!it._tracks&&!it._probed){ it._probed=true; loadChap(it); }
   arr.forEach((it,i)=>{
@@ -1223,8 +1307,29 @@ function renderSelList(){
 const nTracks=it=>it._tracks?it._tracks.length:it.files;
 const maybeMulti=it=>{ const n=nTracks(it); return n==null||n>1; };  // null <= 1 wäre in JS wahr
 const chapCount=it=>it.joins&&it.joins.some((j,k)=>k&&j)?it.joins.filter((j,k)=>!k||!j).length:0;
+// „3 Folgen · 72 Titel · 3 Kapitel“ (#3); Kapitel nur für eine gemeinsame TAF und wenn alle Zahlen bekannt sind
+function selSummary(arr, bundle){
+  const tr=arr.map(nTracks), known=tr.every(x=>x!=null), n=arr.length;
+  const chaps=arr.reduce((a,it)=>a+(chapCount(it)||nTracks(it)||0),0);
+  return [n===1?T('1 Folge'):T('{n} Folgen',{n}), (known?'':'≥ ')+T('{n} Titel',{n:tr.reduce((a,x)=>a+(x||0),0)}),
+    bundle&&known?T('{n} Kapitel',{n:chaps}):''].filter(Boolean).join(' · ');
+}
+// Jede ausgewählte Folge genau ein Kapitel, auch zugeklappte; Folgen mit schon einem Kapitel bleiben so (#3)
+let chapUndo=null;
+$('#oneEach').onclick=async()=>{
+  const b=$('#oneEach'), arr=[...st.sel.values()].filter(maybeMulti), key=selKey();
+  const before=arr.map(it=>[it, it.joins?[...it.joins]:null]);
+  b.disabled=true;
+  for(const [k,it] of arr.entries()) if(!it._tracks){ b.textContent=T('Folge {i} von {n} wird geladen …',{i:k+1,n:arr.length}); await loadChap(it, true); }
+  b.disabled=false; b.textContent=T('Ein Kapitel pro Folge');
+  for(const it of arr) if(it._tracks&&it._tracks.length) it.joins=it._tracks.map((_,k)=>k>0);
+  const same=before.every(([it,j])=>JSON.stringify(j&&j.some(Boolean)?j:null)===JSON.stringify(it.joins&&it.joins.some(Boolean)?it.joins:null));
+  if(!same) chapUndo={key, before};  // nichts geändert: den früheren Stand zum Rückgängigmachen behalten
+  renderSelList();
+};
+$('#undoChap').onclick=()=>{ if(!chapUndo) return; for(const [it,j] of chapUndo.before) it.joins=j; chapUndo=null; renderSelList(); };
 async function loadChap(it, quiet){
-  try{ const d=await loadTracks(it); it._tracks=d.tracks; it._err=null; if(!it.joins||it.joins.length!==d.tracks.length) it.joins=d.tracks.map(()=>false); }
+  try{ const d=await loadTracks(it); it._tracks=d.tracks; it._err=null; if(!it.joins||it.joins.length!==d.tracks.length) it.joins=d.tracks.map(()=>false); showCount(it); }
   catch(e){ it._tracks=null; it._err=e.message; if(quiet) msg(e.message); }  // nicht merken: beim nächsten Aufklappen erneut versuchen
   if(!quiet) renderSelList();
 }
@@ -1521,9 +1626,12 @@ async function poll(){
     // Laufende zuerst, dann wartende in Reihenfolge, dann erledigte (neueste zuerst)
     const rank=j=>FINAL.includes(j.state)?2:j.state==='waiting'?1:0;
     const sorted=jobs.slice().sort((a,b)=>rank(a)-rank(b)||(rank(a)===2?(b.finished||0)-(a.finished||0):0));  // wartende: Reihenfolge vom Server
-    const nwait=jobs.filter(j=>j.state==='waiting').length; let wait=null;
+    const nwait=jobs.filter(j=>j.state==='waiting').length; let wait=null, pos=0;
     for(const j of sorted){
-      const row=el('div','job '+j.state), w=j.state==='waiting'&&!st.readonly, d=w?el('div','n'):row;
+      // laufende und wartende: Nummer links, Name und Status, rotes × rechts (#14); erledigte ohne Nummer
+      const open=!FINAL.includes(j.state), run=open&&j.state!=='waiting';
+      const row=el('div','job '+j.state+(open?' qrow':'')), w=j.state==='waiting'&&!st.readonly, d=open?el('div','n'):row;
+      if(open) row.append(el('span','qno',String(++pos)));
       d.append(el('div','t',j.title));
       let s=T(LABEL[j.state]||j.state);
       if(j.stopping&&!FINAL.includes(j.state)) s=T('hält an …')+' · '+s;
@@ -1547,13 +1655,6 @@ async function poll(){
         b.style.width=Math.round(frac*100)+'%'; p.append(b); d.append(p);
       }
       if(j.tonie_result) d.append(el('div','tres '+(j.tonie_ok?'ok':'err'),(j.tonie_ok?'🧸 ':'⚠ ')+j.tonie_result));
-      if(!FINAL.includes(j.state)&&j.state!=='waiting'&&!st.readonly&&!j.stopping){  // laufenden an sicherer Stelle anhalten (#14)
-        const a=el('div','assign'), b=el('button',null,T('Anhalten'));
-        b.title=T('Hält vor dem nächsten Schritt an. Ein laufendes Umwandeln in TeddyCloud wird noch fertig.');
-        b.onclick=()=>twoStep(b, T('Wirklich anhalten?'), async()=>{ try{ await api(`/api/jobs/${j.id}/stop`,{method:'POST'}); }catch(e){ msg(e.message); } poll(); }, 'stop'+j.id);
-        armedLabel(b, 'stop'+j.id, T('Wirklich anhalten?'));
-        a.append(b); d.append(a);
-      }
       if(!FINAL.includes(j.state)&&!st.readonly){
         const a=el('div','assign');
         if(j.tonie){
@@ -1582,8 +1683,21 @@ async function poll(){
             e.preventDefault(); e.key==='ArrowUp'?row.after(o):row.before(o); st.focusJob=j.id; order(); };
           row.append(g);
         }
-        const x=el('button',null,'✕'); x.title=T('Abbrechen'); x.setAttribute('aria-label',T('Abbrechen')+': '+j.title);
+        const x=el('button','qx','✕'); x.title=T('Wartenden Auftrag abbrechen'); x.setAttribute('aria-label',T('Wartenden Auftrag abbrechen')+': '+j.title);
         x.onclick=()=>cancelJobs([j.id]); row.append(d,x); wait.append(row);
+      } else if(run){  // laufenden an sicherer Stelle anhalten (#14): zweimal tippen, dann „hält an …“
+        row.append(d);
+        if(!st.readonly){
+          const x=el('button','qx',j.stopping?T('hält an …'):'✕'); x.disabled=!!j.stopping;
+          x.title=T('Hält vor dem nächsten Schritt an. Ein laufendes Umwandeln in TeddyCloud wird noch fertig.');
+          x.setAttribute('aria-label',T('Nach dem aktuellen Schritt anhalten')+': '+j.title);
+          if(!j.stopping){
+            x.onclick=()=>twoStep(x, T('Wirklich anhalten?'), async()=>{ try{ await api(`/api/jobs/${j.id}/stop`,{method:'POST'}); }catch(e){ msg(e.message); } poll(); }, 'stop'+j.id);
+            armedLabel(x, 'stop'+j.id, T('Wirklich anhalten?'));
+          }
+          row.append(x);
+        }
+        box.append(row);
       } else box.append(row);
     }
     if(st.focusJob){ wait?.querySelector(`[data-id="${st.focusJob}"] .drag`)?.focus(); st.focusJob=null; }
@@ -1670,7 +1784,9 @@ $('#mixSend').onclick=()=>{
   if(!$('#mixName').value.trim()){ const m=$('#mixMsg'); m.textContent=T('Bitte einen Namen für die TAF angeben.'); m.hidden=false; $('#mixName').focus(); return; }
   $('#mixSheet').close(); openSend(true);
 };
-$('#compAdd').onclick=()=>{ $('#mixSheet').close(); msg(T('Alben oder einzelne Titel (Knopf „Titel“) auswählen, dann unten „+ Auswahl“ bzw. „Öffnen“.'), true); };
+$('#compAdd').onclick=()=>{ $('#mixSheet').close(); st.adding=true; markTiles(); renderMix(); };
+$('#addSel').onclick=selToComp;  // danach weiter auswählen; die Leiste zeigt die neue Zahl
+$('#addBack').onclick=openComp;
 $('#mixClear').onclick=()=>{ st.mix=[]; st.compId=null; $('#mixName').value=''; renderMix(); $('#mixSheet').close(); };
 $('#sendSheet').addEventListener('close',()=>{ if(st.sendComp){ st.sendComp=false; markTiles(); } });
 $('#none').onclick=()=>{st.sel.clear(); markTiles();};

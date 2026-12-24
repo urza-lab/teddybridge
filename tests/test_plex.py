@@ -22,7 +22,8 @@ def old_plex():
     """Plex lehnt „album.“-Sortierfelder mit HTTP 400 ab -> noch einmal ohne Präfix (#12)"""
     sys.path.insert(0, ROOT)
     from types import SimpleNamespace
-    from app.plex import Plex
+    from app.plex import MODES, Plex
+    MODES.clear()
     seen = []
 
     def handle(req):
@@ -36,8 +37,48 @@ def old_plex():
     check(total == 1 and seen == ["album.addedAt:desc", "addedAt:desc"], f"ältere Plex-Version: Sortierung ohne Präfix wiederholt {seen}")
 
 
+def ignoring_plex():
+    """Plex nimmt die Sortierung an (HTTP 200), liefert aber immer dieselbe Reihenfolge (#12) -> erkennen,
+    ohne Präfix versuchen, sonst selbst sortieren, über Seiten hinweg einheitlich"""
+    sys.path.insert(0, ROOT)
+    from types import SimpleNamespace
+    from app import plex as P
+    names = ["Zebra", "Apfel", "Mond", "Birne", "Kiwi", "Dattel", "Erbse", "Quitte", "Feige", "Gurke", "Olive"]
+    al = [{"ratingKey": str(i + 1), "title": n, "parentTitle": "K" + n[::-1], "addedAt": 1000 + (i * 7) % 11} for i, n in enumerate(names)]
+
+    def run(plain_works):
+        seen = []
+
+        def handle(req):
+            q = req.url.params
+            seen.append(q.get("sort"))
+            res = al
+            if plain_works and q.get("sort") and "album." not in q["sort"]:
+                f, _, way = q["sort"].split(",")[0].partition(":")
+                f = {"titleSort": "title", "artist.titleSort": "parentTitle"}.get(f, f)
+                res = sorted(al, key=lambda a: a[f], reverse=way == "desc")
+            st, sz = int(req.headers.get("X-Plex-Container-Start", 0)), int(req.headers.get("X-Plex-Container-Size", 999))
+            return httpx.Response(200, json={"MediaContainer": {"totalSize": len(res), "Metadata": res[st:st + sz]}})
+        P.MODES.clear()
+        P.LOCAL.clear()
+        p = P.Plex(SimpleNamespace(plex_url="http://plex.invalid/", plex_token="x"))
+        p.c = httpx.Client(base_url="http://plex.invalid/", transport=httpx.MockTransport(handle))
+        out = {}
+        for so in ("addedAt:1", "media.metadata.title:0", "media.metadata.authorName:0"):
+            out[so] = [a["ratingKey"] for pg in range(3) for a in p.albums("2", so, pg * 4, 4)[0]]
+        return out, seen
+    want = {"addedAt:1": [a["ratingKey"] for a in sorted(al, key=lambda a: -a["addedAt"])],
+            "media.metadata.title:0": [a["ratingKey"] for a in sorted(al, key=lambda a: a["title"])],
+            "media.metadata.authorName:0": [a["ratingKey"] for a in sorted(al, key=lambda a: a["parentTitle"])]}
+    out, seen = run(False)
+    check(out == want, f"Plex ignoriert die Sortierung: selbst sortiert, über Seiten einheitlich {out}")
+    out, seen = run(True)
+    check(out == want and "addedAt:desc" in seen, f"Plex ignoriert nur „album.“: ohne Präfix sortiert {seen}")
+
+
 def main():
     old_plex()
+    ignoring_plex()
     tmp = tempfile.mkdtemp(prefix="tb-plex-")
     lib, keep = os.path.join(tmp, "tclib"), os.path.join(tmp, "keep")
     ff, extra = bool(shutil.which("ffmpeg")), []
