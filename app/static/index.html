@@ -46,6 +46,7 @@ header.up{transform:translateY(-100%)}
 #q{flex:1;min-width:0}
 .sortw{position:relative;flex:none;width:44px;height:40px;border:1px solid var(--line);border-radius:10px;background:var(--card);display:grid;place-items:center;font-size:18px}
 .tpath{display:block;margin-top:2px;overflow-wrap:anywhere}.tpath code{display:block;font-size:12px}.tpath a{font-size:12px}
+.msum{display:flex;align-items:center;gap:8px;margin:4px 0}.msum img{width:36px;height:36px;border-radius:6px;object-fit:cover;flex:none}#figLook{display:block;margin-top:6px}#figLook .rad{display:flex;gap:6px;align-items:flex-start;margin:4px 0}#assignPrev{display:block;margin-top:6px}
 .sortw select{position:absolute;inset:0;opacity:0;width:100%;height:100%;cursor:pointer}
 .seg{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;margin:0 -12px;padding:0 12px 8px}
 .seg::-webkit-scrollbar{display:none}
@@ -379,13 +380,17 @@ button.danger,.link.danger{color:var(--err);border-color:var(--err)}
     <label class="sw" id="bundleWrap" hidden><input type="checkbox" id="bundle"><span class="txt"><b>Als eine TAF</b>
       <span class="hint">Alle ausgewählten Hörbücher nacheinander in eine einzige TAF, in der Reihenfolge der Liste oben.</span>
       <input id="bundleName" spellcheck="false" placeholder="Name der TAF" maxlength="120" hidden style="width:100%;margin-top:8px"></span></label>
-    <div class="sw" id="tonieRow"><span class="ti" aria-hidden="true">🧸</span><span class="txt"><b>Tonie danach zuweisen</b>
-      <span class="hint" id="tonieRowHint">Optional: Die TAF spielt auf dieser Figur, sobald sie fertig ist (bei Teilen: Teil 1).</span>
-      <span class="inl"><span id="tonieRowName" class="pick" hidden></span><button id="tonieRowBtn">Figur wählen</button><button id="tonieRowX" class="icon" aria-label="Vormerkung entfernen" hidden>✕</button></span></span></div>
-    <div class="sw" id="modelRow"><span class="ti" aria-hidden="true">🏷️</span><span class="txt"><b>Eigenes Modell</b>
-      <span class="hint" id="modelRowHint">Optional: Serie, Folge und Bild für TeddyCloud, auch ohne Figur – z. B. zum Vorbereiten.</span>
-      <span class="hint" id="modelRowSum" hidden></span>
+    <div class="sw" id="modelRow"><span class="ti" aria-hidden="true">🏷️</span><span class="txt"><b>Modell anlegen oder wählen</b>
+      <span class="hint" id="modelRowHint">Optional: Titel, Serie und Bild für diese Aufnahme in TeddyCloud.</span>
+      <span class="msum" id="modelRowSum" hidden><img id="modelRowPic" alt="" hidden><span id="modelRowTxt"></span></span>
       <span class="inl"><button id="modelRowBtn">Modell …</button><button id="modelRowX" class="icon" aria-label="Modell entfernen" hidden>✕</button></span></span></div>
+    <div class="sw" id="tonieRow"><span class="ti" aria-hidden="true">🧸</span><span class="txt"><b>Audio einer Figur zuweisen</b>
+      <span class="hint" id="tonieRowHint">Optional: Welche Figur diese Aufnahme abspielt, sobald sie fertig ist (bei Teilen: Teil 1).</span>
+      <span class="inl"><span id="tonieRowName" class="pick" hidden></span><button id="tonieRowBtn">Figur wählen</button><button id="tonieRowX" class="icon" aria-label="Vormerkung entfernen" hidden>✕</button></span>
+      <span id="figLook" hidden><span class="hint">So erscheint die Figur in TeddyCloud:</span>
+        <label class="rad"><input type="radio" name="figLook" value="keep" checked> <span>Name und Bild der Figur behalten</span></label>
+        <label class="rad"><input type="radio" name="figLook" value="model"> <span>Name und Bild des gewählten Modells für diese Figur verwenden</span></label></span>
+      <span class="hint" id="assignPrev" hidden></span></span></div>
     <details class="adv" id="adv"><summary>Erweitert</summary>
       <label class="sw" id="partsWrap"><input type="checkbox" id="parts"><span class="txt"><b>In Teile à 60 min</b>
         <span class="hint">Lange Hörbücher in mehrere TAFs von etwa 60 min aufteilen („Teil 01 von 12“), geschnitten an Datei- bzw. Kapitelgrenzen. Unter ca. 90 min bleibt es eine TAF.</span></span></label>
@@ -487,8 +492,10 @@ button.danger,.link.danger{color:var(--err);border-color:var(--err)}
           <div class="field" id="tmPicF"><span class="lbl">Bild</span>
             <div class="tmpic"><img id="tmPic" alt="" hidden><span id="tmPicName" class="hint">kein Bild</span>
               <button type="button" id="tmCoverBtn" hidden>Cover</button><button type="button" id="tmPicBtn">Wählen …</button><button type="button" id="tmPicClr" class="icon" aria-label="Bild entfernen" hidden>✕</button></div></div>
+          <details class="adv" id="tmAdv"><summary>Erweitert</summary>
           <label class="sw"><input type="checkbox" id="tmLink" checked><span class="txt"><b>Diese TAF dem Modell zuordnen</b>
-            <span class="hint">TeddyCloud erkennt die TAF dann als Inhalt dieses Modells, auch auf anderen Figuren.</span></span></label>
+            <span class="hint">TeddyCloud erkennt die TAF dann als Inhalt dieses Modells, auch auf anderen Figuren. Ohne Haken wird das Modell nur für später vorbereitet.</span></span></label>
+          </details>
           <label class="sw" id="tmFigW"><input type="checkbox" id="tmFig"><span class="txt"><b>Auch das Modell der Figur ändern</b>
             <span class="hint">Die Figur zeigt dann Name und Bild dieses Modells. Ohne Haken bleibt sie erkennbar, und das Modell erscheint in TeddyCloud als Inhalt.</span></span></label>
         </div>
@@ -511,6 +518,17 @@ const $ = s => document.querySelector(s);
 const LANG = document.documentElement.lang==='en' ? 'en' : 'de';
 const LANG_FIXED = document.documentElement.dataset.langFixed==='1';
 const EN = {
+  'Modell anlegen oder wählen':'Create or choose a model', 'Optional: Titel, Serie und Bild für diese Aufnahme in TeddyCloud.':'Optional: give this recording a title, series and cover in TeddyCloud.',
+  'Audio einer Figur zuweisen':'Assign audio to a figure', 'Optional: Welche Figur diese Aufnahme abspielt, sobald sie fertig ist (bei Teilen: Teil 1).':'Optional: choose which Tonie will play this recording once it is ready (with parts: part 1).',
+  'So erscheint die Figur in TeddyCloud:':'How the figure appears in TeddyCloud:', 'Name und Bild der Figur behalten':'Keep the figure’s current name and picture',
+  'Name und Bild des gewählten Modells für diese Figur verwenden':'Use the selected model’s name and picture for this figure',
+  'nur vorbereitet, keine TAF verknüpft':'prepared only, no TAF linked',
+  '„{f}“ spielt „{t}“ und zeigt künftig Name und Bild von „{m}“.':'“{f}” will play “{t}” and show the name and picture of “{m}”.',
+  '„{f}“ spielt „{t}“. Die Figur behält ihren Namen und ihr Bild, die Aufnahme erscheint als „{m}“.':'“{f}” will play “{t}”. The figure keeps its name and picture; the recording appears as “{m}”.',
+  '„{f}“ spielt „{t}“ (bisher: {o}).':'“{f}” will play “{t}” (currently: {o}).',
+  '„{t}“ wird als „{m}“ angelegt, keine Figur wird verändert.':'“{t}” is set up as “{m}”; no figure is changed.',
+  'Modell „{m}“ wird nur vorbereitet: keine TAF verknüpft, keine Figur verändert.':'Model “{m}” is only prepared: no TAF linked, no figure changed.',
+  'TeddyCloud erkennt die TAF dann als Inhalt dieses Modells, auch auf anderen Figuren. Ohne Haken wird das Modell nur für später vorbereitet.':'TeddyCloud then recognizes the TAF as content of this model, also on other figures. Without the tick the model is only prepared for later.',
   '„{t}“ hat sich in der Quelle geändert':'“{t}” has changed in the source', '{n} Titel fehlen':'{n} tracks missing', '{n} neu':'{n} new', '+ anhängen':'+ append',
   'Anhängen: {t}':'Append: {t}', 'fehlt jetzt in „{t}“':'now missing in “{t}”', 'Ersetzen: {t}':'Replace: {t}', 'Ersetzen durch …':'Replace with …', '{n} fehlen':'{n} missing',
   '{n} Titel fehlen in der Quelle: bitte ersetzen oder entfernen.':'{n} tracks are missing in the source: please replace or remove them.',
@@ -1414,6 +1432,8 @@ function chapBox(it){
 }
 // Tonie gleich beim Übertragen vormerken (nur wenn genau ein Auftrag entsteht)
 const selKey=()=>st.sendComp?'comp':[...st.sel.keys()].sort().join('|');
+// Zwei unabhängige, freiwillige Schritte (#7): 1. Modell anlegen oder wählen, 2. Audio einer Figur zuweisen.
+// Das Modell wird nur in Schritt 1 bearbeitet; Schritt 2 fragt bei beidem nur, wie die Figur erscheint.
 function renderTonieRow(){
   if(st.sendTonie&&st.sendTonie.key!==selKey()) st.sendTonie=null;  // andere Auswahl: Vormerkung verwerfen
   const x=st.sendTonie;
@@ -1421,22 +1441,32 @@ function renderTonieRow(){
   if(x) $('#tonieRowName').textContent=x.name;
   $('#modelRow').hidden=$('#tonieRow').hidden; renderModelRow();
 }
+const modelName=m=>m.reuse?m.model:[m.series,m.episodes].filter(Boolean).join(' – ')||m.model;
+function renderModelRow(){
+  const m=sendModel(), x=st.sendTonie;
+  $('#modelRowHint').hidden=!!m; $('#modelRowSum').hidden=!m; $('#modelRowX').hidden=!m; $('#modelRowBtn').textContent=m?T('ändern'):T('Modell …');
+  if(m){
+    $('#modelRowTxt').textContent=[T(m.reuse?'Modell „{id}“ verwenden':'Modell „{id}“ anlegen',{id:modelName(m)}),
+      T(m.link?'TAF verknüpft':'nur vorbereitet, keine TAF verknüpft')].join(' · ');
+    const src=m.pic?'/api/custom-img/file?pic='+encodeURIComponent(m.pic):m.cover||'', im=$('#modelRowPic');
+    im.hidden=!src; if(src) im.src=src; else im.removeAttribute('src');
+  }
+  const both=!!(m&&x); $('#figLook').hidden=!both;
+  if(both) document.querySelector(`input[name=figLook][value=${m.figure?'model':'keep'}]`).checked=true;
+  const p=$('#assignPrev'), title=sendTitle(); p.hidden=!x&&!m;
+  p.textContent=both?(m.figure?T('„{f}“ spielt „{t}“ und zeigt künftig Name und Bild von „{m}“.',{f:x.name,t:title,m:modelName(m)})
+      :T('„{f}“ spielt „{t}“. Die Figur behält ihren Namen und ihr Bild, die Aufnahme erscheint als „{m}“.',{f:x.name,t:title,m:modelName(m)}))
+    :x?T('„{f}“ spielt „{t}“ (bisher: {o}).',{f:x.name,t:title,o:srcLabel(x.expect)})
+    :m?(m.link?T('„{t}“ wird als „{m}“ angelegt, keine Figur wird verändert.',{t:title,m:modelName(m)}):T('Modell „{m}“ wird nur vorbereitet: keine TAF verknüpft, keine Figur verändert.',{m:modelName(m)})):'';
+}
+document.querySelectorAll('input[name=figLook]').forEach(r=>r.onchange=()=>{ const m=sendModel(); if(m){ m.figure=r.value==='model'&&r.checked; renderModelRow(); } });
 function sendTitle(){ if(st.sendComp) return $('#mixName').value.trim(); const b=st.sel.size>=2&&$('#bundle').checked; return b?($('#bundleName').value.trim()||T('Name der TAF')):([...st.sel.values()][0]||{}).title||''; }
-$('#tonieRowBtn').onclick=()=>{ const comp=!!st.sendComp, f=[...st.sel.values()][0]||{}, many=!comp&&st.sel.size>1&&$('#bundle').checked;
-  const meta=sendMeta();
-  openTonie(null, null, x=>{ st.sendTonie={...x,key:selKey()}; st.sendModel=x.model?{...x.model,key:selKey()}:null; renderTonieRow(); }, meta,
-    {model:sendModel()}); };
+$('#tonieRowBtn').onclick=()=>openTonie(null, null, x=>{ st.sendTonie={ruid:x.ruid,name:x.name,expect:x.expect,key:selKey()}; renderTonieRow(); }, sendMeta());
 $('#tonieRowX').onclick=()=>{ st.sendTonie=null; renderTonieRow(); };
 // Eigenes Modell auch ohne Figur (#7): ein gemeinsamer Stand für Modell-Zeile und Tonie-Dialog
 const sendModel=()=>st.sendModel&&st.sendModel.key===selKey()?st.sendModel:null;
 function sendMeta(){ const comp=!!st.sendComp, f=[...st.sel.values()][0]||{}, many=!comp&&st.sel.size>1&&$('#bundle').checked;
   return comp?{title:$('#mixName').value.trim()}:many?{title:$('#bundleName').value.trim(),cover:f.cover||''}:{title:f.title, series:f.series||f.author||f.artist||'', cover:f.cover||''}; }
-function renderModelRow(){
-  const m=sendModel(), x=st.sendTonie;
-  $('#modelRowHint').hidden=!!m; $('#modelRowSum').hidden=!m; $('#modelRowX').hidden=!m; $('#modelRowBtn').textContent=m?T('ändern'):T('Modell …');
-  if(m) $('#modelRowSum').textContent=[T(m.reuse?'Modell „{id}“ verwenden':'Modell „{id}“ anlegen',{id:m.model}),
-    T(m.link?'TAF verknüpft':'keine TAF verknüpft'), x?T(m.figure?'auch für „{n}“':'„{n}“ behält ihr Modell',{n:x.name}):T('keine Figur')].join(' · ');
-}
 $('#modelRowBtn').onclick=()=>openTonie(null, null, m=>{ st.sendModel={...m, figure:!!(sendModel()&&sendModel().figure), key:selKey()}; renderModelRow(); },
   sendMeta(), {modelOnly:true, model:sendModel()});
 $('#modelRowX').onclick=()=>{ st.sendModel=null; renderModelRow(); };
@@ -1548,8 +1578,8 @@ function tmReset(){
   document.querySelector('input[name=tmUse][value=reuse]').checked=true;
   $('#tmOnW').hidden=tn.modelOnly; $('#tmFigW').hidden=tn.modelOnly;  // ohne Figur: nur Modell, nichts an einer Figur
   for(const p of document.querySelectorAll('#tonieConfirm .fig')) p.hidden=tn.modelOnly;
-  $('#tmWrap').hidden=st.readonly||!tm.supported; tmUpdate();
-  if($('#tmOn').checked&&!tm.models) tmLoad();
+  $('#tmWrap').hidden=st.readonly||!tm.supported||(!!tn.cb&&!tn.modelOnly); $('#tmAdv').open=!$('#tmLink').checked; tmUpdate();
+  if($('#tmOn').checked&&!tm.models&&!(tn.cb&&!tn.modelOnly)) tmLoad();
 }
 async function tmLoad(){
   try{ const d=await api('/api/models'); tm.supported=d.supported; tm.models=d.models; }
