@@ -116,10 +116,29 @@ def main():
             check(path.endswith(".taf") and "Lieblingslieder" in path, f"aktueller Pfad in TeddyCloud: {path}")
             if os.environ.get("TB_SHOT"):  # Bildschirmfoto zum Anschauen
                 pg.screenshot(path=os.environ["TB_SHOT"])
+            print("Bearbeiten: Titel in der Quelle geändert, A, B, C -> A, D, C (#17)")
+
+            def changed(route):
+                r = route.fetch()
+                d = r.json()
+                if "id=301" in route.request.url:
+                    d["tracks"] = [x if x["title"] != "Zweites" else {**x, "id": "499", "title": "Neu D"} for x in d["tracks"]]
+                route.fulfill(response=r, body=json.dumps(d))
+            pg.route("**/api/tracks*", changed)
             rec.get_by_role("button", name="Bearbeiten").click()
             pg.locator("#mixSheet[open]").wait_for(timeout=10000)
             check(pg.locator("#compList li").count() == 3 and pg.input_value("#mixName") == "Lieblingslieder",
                   "im Compilation Builder geöffnet: 3 Titel, Name übernommen")
+            rows = pg.locator("#compList li .n > div:first-child").all_inner_texts()
+            check(rows[1] == "⚠ Zweites" and pg.locator("#compList li.missing").count() == 1, f"fehlender Titel an seiner Stelle {rows}")
+            check("Neu D" in pg.inner_text("#mixDiff") and "1 Titel fehlen" in pg.inner_text("#mixDiff"), "Änderung erklärt")
+            pg.click("#mixSend")
+            check("fehlen in der Quelle" in pg.inner_text("#mixMsg") and pg.locator("#mixSheet[open]").count() == 1, "Weiter gesperrt")
+            pg.locator("#compList li.missing select").select_option(label="Neu D")
+            rows = pg.locator("#compList li .n > div:first-child").all_inner_texts()
+            check(rows[1] == "Neu D" and pg.locator("#compList li.missing").count() == 0 and pg.locator("#mixDiff").is_hidden(),
+                  f"durch den neuen Titel ersetzt {rows}")
+            pg.unroute("**/api/tracks*")
 
             print("„+ Weitere hinzufügen“ als eigener Schritt (#8)")
             pg.click("#compAdd")

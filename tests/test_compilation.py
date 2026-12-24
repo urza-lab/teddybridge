@@ -197,6 +197,9 @@ def main():
                   "Sammel-TAF: Folgen, Reihenfolge, eigene Kapitel und Bibliothek gemerkt, liegt in TC")
             check(any(not r["bundle"] and r["items"][0]["id"] == M4B and r["items"][0]["joins"] == [False, True, False] for r in rs),
                   "Hörbuch mit eigenen Kapiteln gemerkt")
+            m4b = next(r for r in rs if not r["bundle"] and r["items"][0]["id"] == M4B)["items"][0]
+            check(len(m4b.get("tracks") or []) == 3 and all(set(x) == {"id", "track", "title"} and x["title"] for x in m4b["tracks"]),
+                  f"Titelfolge mit Kennung und Name gemerkt (#17) {m4b.get('tracks')}")
             check("Kapitel verbunden" not in by, "Zusammenstellungen nicht doppelt (stehen schon unter den gespeicherten)")
             check(all(r["present"] == bool(r["paths"]) and all(x.endswith(".taf") and not x.startswith("/") for x in r["paths"]) for r in rs)
                   and zwei.get("paths"), "aktueller Pfad in TeddyCloud dabei, relativ zur Bibliothek (#17)")

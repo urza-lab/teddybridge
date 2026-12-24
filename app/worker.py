@@ -96,6 +96,9 @@ def joined_count(joins, n):
     return sum(1 for k, j in enumerate(joins) if not (k and j))
 
 
+MAX_RECIPE_TRACKS = 500
+
+
 def recipe(job):
     """Woraus die TAF gebaut wurde, zum späteren Bearbeiten (#3/#17): Quellen-Kennungen, Reihenfolge, eigene Kapitel,
     Einstellungen. Zusammenstellungen nicht: die stehen schon unter den gespeicherten Zusammenstellungen."""
@@ -983,6 +986,20 @@ class Queue:
                 return with_id
         return plain
 
+    def _recipe_tracks(self, r):
+        """Titelfolge jedes Albums bzw. jeder Playlist mitmerken (nur Kennung und Name), damit „Bearbeiten“ später zeigt,
+        was sich in der Quelle geändert hat (#17: aus A, B, C wird A, D, C). Fehlt sie, geht es wie bisher ohne."""
+        for it in r["items"]:
+            if it["kind"] not in ("album", "playlist"):
+                continue
+            try:
+                _, trs = self.tracks.listing(it["source"], it.get("lib"), it["id"], it["kind"])
+            except Exception as e:  # nur eine Ergänzung: die Übertragung ist fertig
+                log.info("Titelfolge für „%s“ nicht gemerkt (%s)", it.get("title"), type(e).__name__)
+                continue
+            it["tracks"] = [{"id": str(x["id"]), "track": str(x.get("track") or ""), "title": str(x.get("title") or "")[:200]}
+                            for x in trs[:MAX_RECIPE_TRACKS]]
+
     def _remember(self, jid, job, folder, parts, n, files):
         """Audio-Hashes und Inhalt der neuen TAFs merken. Scheitert das, ist die Übertragung trotzdem fertig."""
         try:
@@ -991,6 +1008,7 @@ class Queue:
             self.library.remember_files(job["mark"], [f.get("fp") for f in files])
             r = recipe(job)
             if r:
+                self._recipe_tracks(r)
                 self.library.save_recipe(job["mark"], job["title"], r)
             lost = [taf for taf in parts if not hashes.get(taf) and not MARKER.search(taf)]
         except (ApiError, sqlite3.Error) as e:

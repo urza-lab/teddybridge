@@ -204,6 +204,8 @@ ol.list li button{min-width:36px;min-height:36px;padding:0}
 .moving .drag{cursor:grabbing;color:var(--acc)}
 #compSum{font-weight:600;margin:0 0 8px}
 #compAdd{width:100%;margin-bottom:6px}
+#mixDiff{border:1px solid var(--line);border-radius:10px;padding:8px 12px;margin:0 0 10px;font-size:14px}#mixDiff p{margin:4px 0}
+#mixDiff ul{margin:0 0 6px;padding-left:18px}#compList li.missing .n>div:first-child{color:var(--err)}#compList li.missing select{margin-top:4px;max-width:100%}
 #editTracks{width:100%;margin:0 0 16px;flex-direction:column;gap:2px;height:auto;min-height:44px;padding:6px 12px}#editTracks small{display:block;font-size:12px;font-weight:400;opacity:.75}
 .opts{list-style:none;margin:0;padding:0}
 .opts li button{width:100%;text-align:left;border:0;border-radius:10px;padding:12px;display:flex;align-items:center;gap:10px;background:none}
@@ -403,6 +405,7 @@ button.danger,.link.danger{color:var(--err);border-color:var(--err)}
   <div class="sb">
     <div class="field"><label for="mixName">Name der TAF</label><input id="mixName" maxlength="120"></div>
     <p id="compSum"></p>
+    <div id="mixDiff" class="note" hidden></div>
     <ol class="list" id="compList"></ol>
     <button id="compAdd">+ Weitere hinzufügen</button>
     <p class="hint">Am Griff ⠿ ziehen, um die Reihenfolge zu ändern. Das Kettenglied verbindet einen Titel mit dem davor zu einem Kapitel, auf der Box springt man dann nur zwischen Kapiteln. Entfernen betrifft nur diese Liste, nie die Originaldateien.</p>
@@ -508,6 +511,9 @@ const $ = s => document.querySelector(s);
 const LANG = document.documentElement.lang==='en' ? 'en' : 'de';
 const LANG_FIXED = document.documentElement.dataset.langFixed==='1';
 const EN = {
+  '„{t}“ hat sich in der Quelle geändert':'“{t}” has changed in the source', '{n} Titel fehlen':'{n} tracks missing', '{n} neu':'{n} new', '+ anhängen':'+ append',
+  'Anhängen: {t}':'Append: {t}', 'fehlt jetzt in „{t}“':'now missing in “{t}”', 'Ersetzen: {t}':'Replace: {t}', 'Ersetzen durch …':'Replace with …', '{n} fehlen':'{n} missing',
+  '{n} Titel fehlen in der Quelle: bitte ersetzen oder entfernen.':'{n} tracks are missing in the source: please replace or remove them.',
   'Wartenden Auftrag abbrechen':'Cancel queued transfer', 'Nach dem aktuellen Schritt anhalten':'Stop after the current step',
   'Zurück zur Zusammenstellung':'Back to compilation', 'Zu „{t}“ hinzufügen':'Adding to “{t}”', 'Zur Zusammenstellung hinzufügen':'Add to compilation',
   'bisher {n} Titel':'{n} tracks so far', 'Alben, Folgen oder einzelne Titel auswählen':'Select albums, episodes or single tracks',
@@ -1028,7 +1034,7 @@ async function listSaved(){
     const o=el('button',null,T('Öffnen')); o.style.padding='0 12px';
     o.onclick=()=>{
       if(st.mix.length&&st.compId!==c.id&&!confirm(T('Die aktuelle Zusammenstellung ({n} Titel) ersetzen?',{n:st.mix.length}))) return;
-      st.mix=c.tracks.map(x=>({...x})); st.compId=c.id; $('#mixName').value=c.name; $('#savedSheet').close(); openComp();
+      st.mix=c.tracks.map(x=>({...x})); st.mixDiff=null; st.compId=c.id; $('#mixName').value=c.name; $('#savedSheet').close(); openComp();
     };
     const x=el('button',null,'✕'); x.setAttribute('aria-label',T('Löschen')+': '+c.name); x.hidden=!!st.readonly;
     x.onclick=async()=>{
@@ -1058,7 +1064,7 @@ async function recipeToMix(r, btn){
   if(st.mix.length&&!confirm(T('Die aktuelle Zusammenstellung ({n} Titel) ersetzen?',{n:st.mix.length}))) return;
   const label=btn.textContent; btn.disabled=true;
   try{
-    const found=[];
+    const found=[], changes=[];
     for(const [k,it] of r.items.entries()){
       btn.textContent=T('Folge {i} von {n} wird geladen …',{i:k+1,n:r.items.length});
       let trs;
@@ -1067,13 +1073,49 @@ async function recipeToMix(r, btn){
         try{ trs=(await loadTracks(it)).tracks; }
         catch(e){ msg(T('„{t}“ nicht ladbar: {e}. Nichts geändert, bitte später nochmals versuchen.',{t:it.title,e:e.message})); return; }
       }
+      if(Array.isArray(it.tracks)&&it.tracks.length&&it.kind!=='songs'){  // gemerkte Titelfolge: Änderungen zeigen (#17)
+        const d=diffTracks(it, trs); found.push(...d.out); if(d.gone||d.added.length) changes.push(d); continue;
+      }
       const joins=it.joins&&it.joins.length===trs.length?it.joins:null;
       if(it.joins&&it.joins.length&&!joins) msg(T('Eigene Kapitel für „{t}“ nicht übernommen (Titel haben sich geändert)',{t:it.title}));
       found.push(...trs.map((tr,j)=>({...tr, join:j>0&&!!(joins&&joins[j])})));
     }
-    st.mix=found; st.compId=null; $('#mixName').value=r.title; $('#mixName').dataset.auto=''; saveComp();
+    st.mix=found; st.mixDiff=changes; st.compId=null; $('#mixName').value=r.title; $('#mixName').dataset.auto=''; saveComp();
     $('#savedSheet').close(); openComp();
   }finally{ btn.disabled=false; btn.textContent=label; }
+}
+// Gemerkte gegen aktuelle Titelfolge (#17): Reihenfolge und Kapitel wie beim Übertragen; was in der Quelle fehlt,
+// bleibt als Platzhalter an seiner Stelle und lässt sich durch einen neuen Titel derselben Quelle ersetzen
+function diffTracks(it, cur){
+  const k=x=>String(x.id)+'|'+(x.track||''), now=new Map(cur.map(x=>[k(x),x])), was=new Set(it.tracks.map(k));
+  const joins=it.joins&&it.joins.length===it.tracks.length?it.joins:null;
+  const added=cur.filter(x=>!was.has(k(x))), from=it.title||'';
+  const out=it.tracks.map((o,j)=>{
+    const x=now.get(k(o)), join=j>0&&!!(joins&&joins[j]);
+    return x?{...x, join}:{source:it.source, lib:it.source==='fs'?it.lib:null, id:String(o.id), track:o.track||'', title:o.title||'?', join, missing:true, from,
+      cands:added.map(a=>({...a}))};
+  });
+  return {title:from, out, gone:out.filter(x=>x.missing).length, added};
+}
+const missingN=()=>st.mix.filter(x=>x.missing).length;
+function replaceMissing(i, cand){ st.mix[i]={...cand, join:st.mix[i].join}; renderMix(); }
+function renderMixDiff(){
+  const box=$('#mixDiff'); box.replaceChildren();
+  const ch=(st.mixDiff||[]).map(d=>({...d, added:d.added.filter(a=>!inComp(a))})).filter(d=>d.added.length||st.mix.some(x=>x.missing&&x.from===d.title));
+  box.hidden=!ch.length; if(!ch.length) return;
+  for(const d of ch){
+    const gone=st.mix.filter(x=>x.missing&&x.from===d.title).length, p=el('p');
+    p.append(el('b',null,T('„{t}“ hat sich in der Quelle geändert',{t:d.title})), ' ',
+      [gone?T('{n} Titel fehlen',{n:gone}):'', d.added.length?T('{n} neu',{n:d.added.length}):''].filter(Boolean).join(' · '));
+    box.append(p);
+    if(d.added.length){
+      const ul=el('ul','newtr');
+      for(const a of d.added){ const li=el('li'), b=el('button','link',T('+ anhängen'));
+        b.setAttribute('aria-label',T('Anhängen: {t}',{t:a.title})); b.onclick=()=>{ addMix([a]); renderMix(); };
+        li.append(el('span',null,a.title), ' ', b); ul.append(li); }
+      box.append(ul);
+    }
+  }
 }
 // Namensvorschlag: gemeinsame Serie, gemeinsamer Interpret/Autor, gemeinsamer Titelanfang, sonst erster Titel
 function suggestName(arr){
@@ -1099,7 +1141,7 @@ function restoreComp(){
 function compSummary(){
   const total=st.mix.reduce((a,s)=>a+(s.duration||0),0), unk=st.mix.filter(s=>!s.duration).length;
   const chs=st.mix.filter((s,i)=>!i||!s.join).length;
-  return [T('{n} Titel',{n:st.mix.length}), chs<st.mix.length?T('{n} Kapitel',{n:chs}):'', total?dur(total):'', unk?T('ohne bekannte Dauer: {n}',{n:unk}):''].filter(Boolean).join(' · ');
+  return [T('{n} Titel',{n:st.mix.length}), missingN()?'⚠ '+T('{n} fehlen',{n:missingN()}):'', chs<st.mix.length?T('{n} Kapitel',{n:chs}):'', total?dur(total):'', unk?T('ohne bekannte Dauer: {n}',{n:unk}):''].filter(Boolean).join(' · ');
 }
 // Ausgewählte Alben/Hörspiele in ihre Titel auflösen und anhängen (in der Reihenfolge der Auswahl)
 async function selToComp(){
@@ -1159,7 +1201,17 @@ function renderMix(){
     g.onpointerdown=e=>dragStart(e,li,$('#mixSheet .sb'),()=>{ const by=new Map(st.mix.map(s=>[tKey(s),s])); st.mix=[...ol.children].map(c=>by.get(c.dataset.k)); renderMix(); });
     g.onkeydown=e=>{ const d=e.key==='ArrowUp'?-1:e.key==='ArrowDown'?1:0, j=i+d; if(!d||j<0||j>=st.mix.length) return;
       e.preventDefault(); [st.mix[i],st.mix[j]]=[st.mix[j],st.mix[i]]; renderMix(); ol.children[j].querySelector('.drag').focus(); };
-    const n=el('div','n'); n.append(el('div',null,s.title), el('small',null,tSub(s)));
+    const n=el('div','n'); n.append(el('div',null,s.missing?'⚠ '+s.title:s.title), el('small',null,s.missing?T('fehlt jetzt in „{t}“',{t:s.from}):tSub(s)));
+    if(s.missing){
+      li.classList.add('missing');
+      const c=(s.cands||[]).filter(a=>!inComp(a));
+      if(c.length){
+        const sel=el('select'); sel.setAttribute('aria-label',T('Ersetzen: {t}',{t:s.title}));
+        sel.append(el('option',null,T('Ersetzen durch …')), ...c.map((a,j)=>{ const o=el('option',null,a.title); o.value=String(j); return o; }));
+        sel.options[0].value=''; sel.onchange=()=>{ if(sel.value!=='') replaceMissing(i, c[Number(sel.value)]); };
+        n.append(sel);
+      }
+    }
     const x=el('button',null,'✕'); x.setAttribute('aria-label',T('Entfernen')+': '+s.title);
     x.onclick=()=>{ const y=$('#mixSheet .sb').scrollTop; removeMix(s); $('#mixSheet .sb').scrollTop=y; };
     // Verbinden: dieser Titel kommt ins selbe Kapitel wie der vorherige (ein Kapitel = ein Sprung auf der Box)
@@ -1168,6 +1220,7 @@ function renderMix(){
     li.append(g, el('span','no',joined?'↳':String(chap)), n, jn, x); ol.append(li);
   });
   $('#mixSend').disabled=$('#mixSave').disabled=!st.mix.length||st.readonly;
+  renderMixDiff();
   saveComp();
 }
 // Ziehen: die *anderen* Zeilen wandern um die gezogene herum. Die gezogene bleibt im DOM stehen, sonst
@@ -1337,7 +1390,7 @@ $('#openAll').onclick=async()=>{ const arr=[...st.sel.values()].filter(maybeMult
   for(const [k,it] of arr.entries()) if(!it._tracks){ $('#openAll').textContent=T('Folge {i} von {n} wird geladen …',{i:k+1,n:arr.length}); await loadChap(it); }
   $('#openAll').textContent=T('Alle aufklappen'); };
 $('#closeAll').onclick=()=>{ for(const it of st.sel.values()) it._open=false; renderSelList(); };
-$('#mixDrop').onclick=()=>twoStep($('#mixDrop'), T('Verwerfen?'), ()=>{ st.mix=[]; st.compId=null; $('#mixName').value=''; st.sendComp=false; renderMix(); markTiles();
+$('#mixDrop').onclick=()=>twoStep($('#mixDrop'), T('Verwerfen?'), ()=>{ st.mix=[]; st.mixDiff=null; st.compId=null; $('#mixName').value=''; st.sendComp=false; renderMix(); markTiles();
   msg(T('Entwurf verworfen. Gespeicherte Zusammenstellungen bleiben.'), true); });
 function chapBox(it){
   const li=el('li','chapbox'), box=$('#sendSheet .sb'), keep=()=>{ const y=box.scrollTop; renderSelList(); box.scrollTop=y; };
@@ -1768,6 +1821,7 @@ $('#mixOpen').onclick=openComp;
 $('#mixName').oninput=saveComp;
 $('#mixSave').onclick=async()=>{
   const m=$('#mixMsg'); m.hidden=true;
+  if(missingBlock()) return;
   if(!$('#mixName').value.trim()){ m.textContent=T('Bitte einen Namen für die TAF angeben.'); m.hidden=false; $('#mixName').focus(); return; }
   try{ await keepComp(); msg(T('Zusammenstellung gespeichert'), true); $('#mixSheet').close(); }catch(e){ m.textContent=e.message; m.hidden=false; }
 };
@@ -1780,14 +1834,20 @@ const ICONS={grid:'<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect 
 function setLayout(rows){ $('#grid').classList.toggle('rows',rows); const b=$('#layout'), l=T(rows?'Kachelansicht':'Listenansicht'); b.innerHTML=rows?ICONS.grid:ICONS.list; b.title=l; b.setAttribute('aria-label',l); }
 $('#layout').onclick=()=>{ const r=!$('#grid').classList.contains('rows'); store('tb_layout',r?'rows':'grid'); setLayout(r); };
 setLayout(load('tb_layout')==='rows');
+function missingBlock(){
+  const n=missingN(); if(!n) return false;
+  const m=$('#mixMsg'); m.textContent=T('{n} Titel fehlen in der Quelle: bitte ersetzen oder entfernen.',{n}); m.hidden=false;
+  $('#compList li.missing')?.scrollIntoView({block:'center'}); return true;
+}
 $('#mixSend').onclick=()=>{
+  if(missingBlock()) return;
   if(!$('#mixName').value.trim()){ const m=$('#mixMsg'); m.textContent=T('Bitte einen Namen für die TAF angeben.'); m.hidden=false; $('#mixName').focus(); return; }
   $('#mixSheet').close(); openSend(true);
 };
 $('#compAdd').onclick=()=>{ $('#mixSheet').close(); st.adding=true; markTiles(); renderMix(); };
 $('#addSel').onclick=selToComp;  // danach weiter auswählen; die Leiste zeigt die neue Zahl
 $('#addBack').onclick=openComp;
-$('#mixClear').onclick=()=>{ st.mix=[]; st.compId=null; $('#mixName').value=''; renderMix(); $('#mixSheet').close(); };
+$('#mixClear').onclick=()=>{ st.mix=[]; st.mixDiff=null; st.compId=null; $('#mixName').value=''; renderMix(); $('#mixSheet').close(); };
 $('#sendSheet').addEventListener('close',()=>{ if(st.sendComp){ st.sendComp=false; markTiles(); } });
 $('#none').onclick=()=>{st.sel.clear(); markTiles();};
 $('#clr').onclick=async()=>{await api('/api/jobs/clear',{method:'POST'}); poll();};
